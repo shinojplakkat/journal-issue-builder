@@ -9,7 +9,7 @@ from datetime import datetime
 
 from PySide6.QtCore import QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QPainter, QPen, QPixmap, QShortcut
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QHBoxLayout,
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QHBoxLayout,
                                QHeaderView, QLabel, QLineEdit, QPushButton, QPlainTextEdit, QScrollArea, QSplitter,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
@@ -150,8 +150,6 @@ class ReviewScreen(QWidget):
         edit_row = QHBoxLayout()
         edit_row.addWidget(self.quick, 1)
         edit_row.addWidget(set_selected)
-        edit_row.addWidget(merge)
-        edit_row.addWidget(edit)
         merge_row = QHBoxLayout()
         merge_row.addWidget(merge)
         merge_row.addWidget(edit)
@@ -496,12 +494,59 @@ class ReviewScreen(QWidget):
         block = self.article.blocks[row]
         dialog = QDialog(self)
         dialog.setWindowTitle("Edit or split block")
-        dialog.resize(600, 400)
+        dialog.resize(720, 520)
         layout = QVBoxLayout(dialog)
-        layout.addWidget(QLabel("Edit this text. Separate paragraphs with a blank line to split the block.\n"
-                                "Formatting inside this edited paragraph is replaced with the journal style."))
+        layout.addWidget(QLabel("Edit the text, then put a blank line between logical parts. "
+                                "Each part can have a different label below.\n"
+                                "Formatting inside edited text is replaced with the journal style."))
         editor = QPlainTextEdit(block.text)
         layout.addWidget(editor, 1)
+
+        split_lines = QCheckBox("Split every non-empty line (useful for a PDF title, byline, and abstract)")
+        layout.addWidget(split_lines)
+
+        parts_table = QTableWidget(0, 2)
+        parts_table.setHorizontalHeaderLabels(["Label for part", "Text preview"])
+        parts_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        parts_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        parts_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        parts_table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        layout.addWidget(parts_table, 1)
+
+        def get_parts() -> list[str]:
+            text = editor.toPlainText().strip()
+            if split_lines.isChecked():
+                return [line.strip() for line in text.splitlines() if line.strip()]
+            return [part.strip() for part in re.split(r"\n\s*\n", text) if part.strip()]
+
+        def refresh_parts() -> None:
+            old_labels = []
+            for row in range(parts_table.rowCount()):
+                wrapper = parts_table.cellWidget(row, 0)
+                if wrapper is not None and wrapper.layout() is not None:
+                    box = wrapper.layout().itemAt(0).widget()
+                    if isinstance(box, QComboBox):
+                        old_labels.append(box.currentData())
+            parts = get_parts()
+            parts_table.setRowCount(0)
+            for part_row, part in enumerate(parts):
+                parts_table.insertRow(part_row)
+                label_box = combo([(label, LABEL_NAMES[label]) for label in LABELS],
+                                  old_labels[part_row] if part_row < len(old_labels) else block.label)
+                label_box.setMaximumHeight(28)
+                wrapper = QWidget()
+                wrapper_layout = QVBoxLayout(wrapper)
+                wrapper_layout.setContentsMargins(0, 0, 0, 0)
+                wrapper_layout.addWidget(label_box)
+                parts_table.setCellWidget(part_row, 0, wrapper)
+                parts_item = QTableWidgetItem(part)
+                parts_item.setToolTip(part)
+                parts_table.setItem(part_row, 1, parts_item)
+            parts_table.resizeRowsToContents()
+
+        editor.textChanged.connect(refresh_parts)
+        split_lines.toggled.connect(refresh_parts)
+        refresh_parts()
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save |
                                    QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(dialog.accept)
@@ -509,14 +554,22 @@ class ReviewScreen(QWidget):
         layout.addWidget(buttons)
         if not dialog.exec():
             return
-        parts = [part.strip() for part in re.split(r"\n\s*\n", editor.toPlainText()) if part.strip()]
+        parts = get_parts()
         if not parts:
             return
         indices = block.source_indices or [block.i]
-        replacements = [Block(i=block.i, text=part, label=block.label, confidence=block.confidence,
-                              confirmed=True, source_indices=list(indices)) for part in parts]
+        labels = []
+        for part_row in range(parts_table.rowCount()):
+            wrapper = parts_table.cellWidget(part_row, 0)
+            box = wrapper.layout().itemAt(0).widget() if wrapper and wrapper.layout() else None
+            labels.append(box.currentData() if isinstance(box, QComboBox) else block.label)
+        replacements = [Block(i=block.i, text=part, label=labels[part_row], confidence=block.confidence,
+                              confirmed=True, source_indices=list(indices))
+                       for part_row, part in enumerate(parts)]
         action = "Split block" if len(parts) > 1 else "Edited block"
-        self._record_correction(action, f"{block.text[:100]} → {' | '.join(parts)[:180]}")
+        label_summary = ", ".join(f"{LABEL_NAMES.get(label, label)}: {part[:70]}"
+                                  for label, part in zip(labels, parts))
+        self._record_correction(action, f"{block.text[:100]} → {label_summary[:180]}")
         self.article.blocks[row:row + 1] = replacements
         self.save()
         self.fill_table()

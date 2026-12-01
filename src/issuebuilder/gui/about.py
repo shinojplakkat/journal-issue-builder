@@ -6,6 +6,9 @@ from .. import __version__
 
 
 RELEASES = [
+    ("0.9.5", "Editable Review block splitting and labels",
+     "Lets editors split a merged PDF text block into separate parts and assign each part its own label, such as title, author, abstract or body. "
+     "Adds line-by-line splitting for PDF-derived text and removes duplicate Review action controls."),
     ("0.9.4", "OCR page preservation and book chapter alignment fixes",
      "Preserves blank and mixed-size PDF pages during OCR reconstruction, force-OCRs sparse-text pages, and corrects book chapter margins and Arabic page numbers when blank pages are inserted."),
     ("0.9.3", "Template design and linked review previews",

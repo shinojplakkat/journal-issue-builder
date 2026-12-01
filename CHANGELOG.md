@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.5
+
+- Added per-part labels when editing or splitting Review blocks, so merged PDF text can be separated into title, author, abstract and body rows.
+- Added an option to split every non-empty line while editing PDF-derived text, and removed duplicate Review action controls.
+
 ## 0.9.4
 
 - Preserve blank and mixed-size PDF pages during OCR reconstruction, force OCR for sparse-text pages, and retain accurate page geometry.
