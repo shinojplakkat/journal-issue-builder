@@ -297,7 +297,8 @@ def _style_word_chapter(source: Path, output: Path, book: Book) -> Path:
     return output
 
 
-def _chapter_pdf(folder: BookFolder, chapter, book: Book) -> tuple[Path, int]:
+def _chapter_pdf(folder: BookFolder, chapter, book: Book,
+                 first_page_number: int = 1) -> tuple[Path, int]:
     source = folder.path / chapter.source_file
     if not source.is_file():
         raise FileNotFoundError(f"Chapter source is missing: {chapter.source_file}")
@@ -308,7 +309,8 @@ def _chapter_pdf(folder: BookFolder, chapter, book: Book) -> tuple[Path, int]:
     if source.suffix.lower() == ".pdf":
         count = fit_to_content_box(source, fitted, width_mm, height_mm,
                                    book.margin_top_mm, book.margin_bottom_mm,
-                                   book.margin_inside_mm, book.margin_outside_mm)
+                                   book.margin_inside_mm, book.margin_outside_mm,
+                                   first_page_number)
         return fitted, count
 
     word_source = source if source.suffix.lower() == ".docx" else libreoffice.convert_one(source, "docx", outdir)
@@ -327,8 +329,6 @@ def _chapter_page_labels(matter_pages: int, chapters, insert_blanks: bool) -> di
     for chapter, _path, count in chapters:
         if insert_blanks and physical_pages % 2 == 1:
             physical_pages += 1
-            if has_chapter_started:
-                body_pages += 1
         labels[chapter.id] = str(body_pages + 1)
         physical_pages += count
         body_pages += count
@@ -401,13 +401,24 @@ def export_book(folder: BookFolder, progress=None) -> Path:
         raise ValueError("Add at least one chapter and mark it for inclusion.")
     width_mm, height_mm = trim_size_mm(book.trim_size)
     say("Preparing chapter pages")
-    chapter_pdfs = []
-    for number, chapter in enumerate(selected, 1):
-        say(f"Preparing chapter {number} of {len(selected)}: {chapter.title}")
-        chapter_pdf, page_count = _chapter_pdf(folder, chapter, book)
-        chapter_pdfs.append((chapter, chapter_pdf, page_count))
-
     say("Creating book front matter and contents")
+    # The PDF chapter fitter needs the chapter's physical parity to choose
+    # inside/outside margins.  Matter page count is independent of chapter
+    # geometry, so establish it before fitting chapters rather than assuming
+    # every chapter starts on a recto page in its own local coordinate system.
+    matter = _matter_pdf(folder, book, {})
+    with pikepdf.Pdf.open(matter) as pdf:
+        preliminary_matter_count = len(pdf.pages)
+    chapter_pdfs = []
+    physical_pages = preliminary_matter_count
+    for number, chapter in enumerate(selected, 1):
+        if book.insert_blank_pages and physical_pages % 2 == 1:
+            physical_pages += 1
+        say(f"Preparing chapter {number} of {len(selected)}: {chapter.title}")
+        chapter_pdf, page_count = _chapter_pdf(folder, chapter, book, physical_pages + 1)
+        chapter_pdfs.append((chapter, chapter_pdf, page_count))
+        physical_pages += page_count
+
     chapter_pages: dict[str, str] = {}
     for _ in range(8):
         matter = _matter_pdf(folder, book, chapter_pages)
@@ -419,6 +430,21 @@ def export_book(folder: BookFolder, progress=None) -> Path:
         chapter_pages = updated
     else:
         matter = _matter_pdf(folder, book, chapter_pages)
+    # A contents table can theoretically reflow when page labels appear. If
+    # that changes front-matter parity, refit PDF chapters once against the
+    # final physical positions so mirrored margins remain correct.
+    with pikepdf.Pdf.open(matter) as pdf:
+        final_matter_count = len(pdf.pages)
+    if final_matter_count % 2 != preliminary_matter_count % 2:
+        physical_pages = final_matter_count
+        refitted = []
+        for chapter, _path, _count in chapter_pdfs:
+            if book.insert_blank_pages and physical_pages % 2 == 1:
+                physical_pages += 1
+            chapter_pdf, page_count = _chapter_pdf(folder, chapter, book, physical_pages + 1)
+            refitted.append((chapter, chapter_pdf, page_count))
+            physical_pages += page_count
+        chapter_pdfs = refitted
     if book.logo_image:
         add_logo(matter, folder.path / "assets" / book.logo_image, folder.work / "book_title_logo.pdf",
                  points_mm(width_mm), points_mm(height_mm), book.logo_position)
@@ -443,8 +469,6 @@ def export_book(folder: BookFolder, progress=None) -> Path:
             pages_so_far += 1
             headers.append("")
             numbers.append("")
-            if has_chapter_started:
-                body_page_number += 1
         parts.append(chapter_path)
         for page_index in range(chapter_count):
             body_page_number += 1

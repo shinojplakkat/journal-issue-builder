@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from issuebuilder.books.export import _chapter_page_labels
 from issuebuilder.books.models import Book, Chapter, Contributor, isbn13_valid
 from issuebuilder.books.storage import BookLibrary
 
@@ -32,3 +33,9 @@ def test_import_copies_source_without_modifying_it(tmp_path):
     assert (folder.path / chapter.source_file).read_bytes() == source.read_bytes()
     assert source.read_bytes() == b"test document bytes"
     assert folder.load().chapters[0].id == "ch001"
+
+
+def test_chapter_page_labels_do_not_count_inserted_blanks_as_body_pages():
+    chapters = [(Chapter(id="one"), None, 2), (Chapter(id="two"), None, 3)]
+
+    assert _chapter_page_labels(3, chapters, True) == {"one": "1", "two": "3"}

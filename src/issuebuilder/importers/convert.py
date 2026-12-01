@@ -171,8 +171,10 @@ def prepare_pdf_text(issue: IssueFolder, settings: IssueSettings, article: Artic
     if article.pdf_text_status == "ocr_required":
         if progress:
             progress("OCR is reading the scanned PDF…")
+        initial_report = check_pdf(source)
         ocr_copy = make_searchable(source, issue.work / article.id / "ocr-searchable.pdf",
-                                   settings.layout.ocr_languages or "eng")
+                                   settings.layout.ocr_languages or "eng",
+                                   force_ocr=bool(initial_report.pages_without_text))
         article.processed_file = str(ocr_copy.relative_to(issue.path)).replace("\\", "/")
         source = ocr_copy
         report = check_pdf(source)

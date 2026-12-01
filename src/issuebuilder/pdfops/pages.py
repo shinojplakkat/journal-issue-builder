@@ -41,8 +41,15 @@ def fit_to_size(source: Path, target: Path, width_mm: float, height_mm: float) -
 
 def fit_to_content_box(source: Path, target: Path, width_mm: float, height_mm: float,
                        top_mm: float, bottom_mm: float, inside_mm: float,
-                       outside_mm: float) -> int:
-    """Fit source pages within a book's text area on the selected trim size."""
+                       outside_mm: float, first_page_number: int = 1) -> int:
+    """Fit source pages within a book's text area on the selected trim size.
+
+    ``first_page_number`` is the one-based physical page number the first
+    source page will occupy in the assembled book.  This matters when a PDF
+    chapter starts on a verso page or when front matter changes the parity of
+    the chapter's first page; using the source PDF's local page number would
+    put inside/outside margins on the wrong side.
+    """
     usable_w = width_mm - inside_mm - outside_mm
     usable_h = height_mm - top_mm - bottom_mm
     if usable_w <= 0 or usable_h <= 0:
@@ -54,7 +61,8 @@ def fit_to_content_box(source: Path, target: Path, width_mm: float, height_mm: f
             out.add_blank_page(page_size=(mm(width_mm), mm(height_mm)))
             scale = min(usable_w / w, usable_h / h)
             box_w, box_h = mm(w * scale), mm(h * scale)
-            left_mm = inside_mm if number % 2 == 1 else outside_mm
+            physical_page = first_page_number + number - 1
+            left_mm = inside_mm if physical_page % 2 == 1 else outside_mm
             x = mm(left_mm) + (mm(usable_w) - box_w) / 2
             y = mm(bottom_mm) + (mm(usable_h) - box_h) / 2
             out.pages[-1].add_overlay(page, Rectangle(x, y, x + box_w, y + box_h))

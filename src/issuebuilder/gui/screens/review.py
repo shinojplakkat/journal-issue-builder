@@ -7,7 +7,7 @@ import re
 import unicodedata
 from datetime import datetime
 
-from PySide6.QtCore import QRectF, Qt, QTimer
+from PySide6.QtCore import QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QPainter, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QHBoxLayout,
                                QHeaderView, QLabel, QLineEdit, QPushButton, QPlainTextEdit, QScrollArea, QSplitter,
@@ -38,6 +38,28 @@ def confidence_colour(confidence: float, confirmed: bool) -> QColor:
     if confidence < 0.8:
         return QColor("#fff9c4")       # yellow: probably right
     return QColor("#ffffff")
+
+
+class PreviewPageLabel(QLabel):
+    """A rendered PDF page that reports clicks in page-relative coordinates."""
+
+    clicked = Signal(int, float, float)
+
+    def __init__(self, page_index: int, parent=None):
+        super().__init__(parent)
+        self.page_index = page_index
+        self.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+
+    def mousePressEvent(self, event) -> None:
+        pixmap = self.pixmap()
+        if event.button() == Qt.MouseButton.LeftButton and pixmap is not None and not pixmap.isNull():
+            left = (self.width() - pixmap.width()) / 2
+            top = (self.height() - pixmap.height()) / 2
+            x = event.position().x() - left
+            y = event.position().y() - top
+            if 0 <= x <= pixmap.width() and 0 <= y <= pixmap.height():
+                self.clicked.emit(self.page_index, x / pixmap.width(), y / pixmap.height())
+        super().mousePressEvent(event)
 
 
 class ReviewScreen(QWidget):
@@ -588,9 +610,9 @@ class ReviewScreen(QWidget):
         for n, data in enumerate(images, 1):
             pixmap = QPixmap()
             pixmap.loadFromData(data, "PNG")
-            label = QLabel()
+            label = PreviewPageLabel(n - 1)
             self._preview_page_pixmaps.append((label, pixmap))
-            label.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+            label.clicked.connect(self.preview_page_clicked)
             label.setStyleSheet("border: 1px solid #999; background: white;")
             caption = QLabel(f"Page {n}")
             caption.setAlignment(Qt.AlignmentFlag.AlignHCenter)
@@ -612,6 +634,23 @@ class ReviewScreen(QWidget):
         if selected_pages and selected_pages[0] < len(self._preview_page_pixmaps):
             label = self._preview_page_pixmaps[selected_pages[0]][0]
             self.preview_scroll.ensureWidgetVisible(label, 0, 12)
+
+    def preview_page_clicked(self, page: int, x: float, y: float) -> None:
+        """Select the Review row whose text occupies the clicked PDF position."""
+        matches = []
+        for row, regions in self._preview_highlights.items():
+            for region_page, x0, top, x1, bottom in regions:
+                if (region_page == page and x0 - 0.003 <= x <= x1 + 0.003
+                        and top - 0.004 <= y <= bottom + 0.004):
+                    matches.append(row)
+                    break
+        if not matches:
+            return
+        row = min(matches)
+        self.table.selectRow(row)
+        item = self.table.item(row, 2)
+        if item is not None:
+            self.table.scrollToItem(item)
 
     def _resize_preview_pages(self) -> None:
         if not self._preview_page_pixmaps:

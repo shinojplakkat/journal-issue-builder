@@ -1,5 +1,28 @@
 from issuebuilder.importers import pdf_reader
 from issuebuilder.pdfops.inspect import Line
+from issuebuilder.importers.pdf_rebuild import extract_layout_pdf
+
+
+def test_extracted_layout_preserves_empty_source_pages(tmp_path):
+    from reportlab.pdfgen.canvas import Canvas
+    from reportlab.lib.pagesizes import A5
+    from docx import Document
+
+    source = tmp_path / "sparse.pdf"
+    canvas = Canvas(str(source), pagesize=A5)
+    canvas.drawString(72, A5[1] - 72, "First page")
+    canvas.showPage()
+    canvas.showPage()  # an intentionally blank source page
+    canvas.drawString(72, A5[1] - 72, "Third page")
+    canvas.save()
+
+    target = tmp_path / "extracted.docx"
+    extract_layout_pdf(source, target)
+    document = Document(target)
+    # One section per source page preserves the blank middle page and avoids
+    # flattening later pages to the first page's geometry.
+    assert len(document.sections) == 3
+    assert [p.text for p in document.paragraphs if p.text.strip()] == ["First page", "Third page"]
 
 
 def test_unmapped_glyphs_only_suppress_affected_metadata(monkeypatch, tmp_path):

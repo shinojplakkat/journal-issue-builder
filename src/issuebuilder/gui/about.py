@@ -6,6 +6,8 @@ from .. import __version__
 
 
 RELEASES = [
+    ("0.9.4", "OCR page preservation and book chapter alignment fixes",
+     "Preserves blank and mixed-size PDF pages during OCR reconstruction, force-OCRs sparse-text pages, and corrects book chapter margins and Arabic page numbers when blank pages are inserted."),
     ("0.9.3", "Template design and linked review previews",
      "Added a separate Template tab with live previews of journal page types and editable design, journal, issue and layout settings. "
      "Linked selected Review blocks to their page previews and refreshed previews after edits. Improved PDF text reconstruction "

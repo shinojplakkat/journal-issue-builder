@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pdfplumber
 from docx import Document
+from docx.enum.section import WD_SECTION
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Pt
 
@@ -76,8 +77,26 @@ def extract_layout_pdf(source: Path, target: Path) -> tuple[list[str], list[str]
 
     flags: set[str] = set()
     warnings: list[str] = []
-    previous_page = None
+    empty_pages = [number + 1 for number, page_lines in enumerate(pages) if not page_lines]
+    if empty_pages:
+        shown = ", ".join(str(number) for number in empty_pages[:12])
+        suffix = " and more" if len(empty_pages) > 12 else ""
+        warnings.append(f"Blank or image-only source pages were preserved at pages {shown}{suffix}.")
+    if len({(round(width, 1), round(height, 1)) for width, height in page_sizes}) > 1:
+        warnings.append("Source pages have mixed dimensions; the extracted draft uses the first page size.")
     for page_number, page_lines in enumerate(pages):
+        # Keep source-page cardinality, including fully blank/scanned pages.
+        # A section per source page preserves mixed portrait/landscape geometry
+        # and gives empty pages a real page boundary; paragraph breaks cannot
+        # represent two consecutive empty pages reliably.
+        if page_number > 0:
+            width, height = page_sizes[page_number]
+            section = document.add_section(WD_SECTION.NEW_PAGE)
+            section.page_width, section.page_height = Pt(width), Pt(height)
+            section.top_margin = Pt(42)
+            section.bottom_margin = Pt(42)
+            section.left_margin = Pt(48)
+            section.right_margin = Pt(48)
         if not page_lines:
             continue
         groups: list[list] = []
@@ -114,8 +133,6 @@ def extract_layout_pdf(source: Path, target: Path) -> tuple[list[str], list[str]
             if not text:
                 continue
             paragraph = document.add_paragraph()
-            if previous_page is not None and page_number != previous_page and paragraph is not None:
-                paragraph.paragraph_format.page_break_before = True
             first_line = group[0]
             page_width = page_sizes[page_number][0]
             centered = abs(((first_line.x0 + first_line.x1) / 2) - page_width / 2) < page_width * 0.09
@@ -126,8 +143,6 @@ def extract_layout_pdf(source: Path, target: Path) -> tuple[list[str], list[str]
             run = paragraph.add_run(text)
             run.font.name = "Liberation Serif"
             run.font.size = Pt(statistics.median(line.size for line in group))
-            previous_page = page_number
-
         if image_counts[page_number]:
             flags.add("images")
             document.add_paragraph(

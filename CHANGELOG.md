@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.4
+
+- Preserve blank and mixed-size PDF pages during OCR reconstruction, force OCR for sparse-text pages, and retain accurate page geometry.
+- Correct book chapter inside/outside margins and Arabic page numbering when chapters are assembled with inserted blank pages.
+
 ## 0.9.3
 
 - Added a separate Template tab with a live preview of journal covers, front matter, article pages and other issue pages, plus editable journal, issue and layout settings.
@@ -93,4 +98,4 @@
 
 ## Earlier releases
 
-See the **Version history** tab under Help → About for release summaries from 0.1.0 through 0.9.3.
+See the **Version history** tab under Help → About for release summaries from 0.1.0 through 0.9.4.
