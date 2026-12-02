@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QListWidget, QSplitter, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QTabWidget, QVBoxLayout, QWidget
 
 from ..common import AppState
 from .cover_print import CoverPrintScreen
@@ -13,9 +12,7 @@ from .template import TemplateScreen
 class CoverTemplateScreen(QWidget):
     """Keep template presets, cover controls and print settings in one workspace.
 
-    The navigation rail is deliberately fixed on the left.  Each destination
-    keeps its own editor, while the template destination retains its live page
-    preview on the right.
+    Destinations share a horizontal tab bar while each keeps its own editor.
     """
 
     def __init__(self, state: AppState):
@@ -24,31 +21,16 @@ class CoverTemplateScreen(QWidget):
         self.template_screen = TemplateScreen(state)
         self.cover_print_screen = CoverPrintScreen(state)
 
-        self.navigation = QListWidget()
+        self.navigation = QTabWidget()
         self.navigation.setObjectName("workspaceNavigation")
-        self.navigation.addItems(["Template presets", "Cover and print"])
-        self.navigation.setCurrentRow(0)
-        self.navigation.setFixedWidth(190)
-        self.navigation.currentRowChanged.connect(self._select_page)
-
-        self.pages = QStackedWidget()
-        self.pages.addWidget(self.template_screen)
-        self.pages.addWidget(self.cover_print_screen)
-
-        splitter = QSplitter(Qt.Orientation.Horizontal)
-        splitter.addWidget(self.navigation)
-        splitter.addWidget(self.pages)
-        splitter.setStretchFactor(0, 0)
-        splitter.setStretchFactor(1, 1)
-        splitter.setSizes([190, 1050])
+        self.navigation.setTabPosition(QTabWidget.TabPosition.North)
+        self.navigation.setDocumentMode(True)
+        self.navigation.addTab(self.template_screen, "Template presets")
+        self.navigation.addTab(self.cover_print_screen, "Cover and print")
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 8, 8, 8)
-        layout.addWidget(splitter)
-
-    def _select_page(self, row: int) -> None:
-        if row >= 0:
-            self.pages.setCurrentIndex(row)
+        layout.addWidget(self.navigation)
 
     def load(self) -> None:
         self.template_screen.load()

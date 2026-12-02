@@ -8,7 +8,7 @@ pytest.importorskip("PySide6")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QSettings  # noqa: E402
-from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
+from PySide6.QtWidgets import QApplication, QMessageBox, QTabWidget  # noqa: E402
 
 from issuebuilder.gui import app as gui  # noqa: E402
 from issuebuilder.gui.common import ClickOnlyDoubleSpinBox  # noqa: E402
@@ -30,6 +30,18 @@ def test_window_and_screens(qapp, tmp_path, monkeypatch):
 
     window = gui.MainWindow()
     window.show()
+    assert window.tabs.tabPosition() == QTabWidget.TabPosition.North
+    workspace = window.screens[4][1]
+    assert window.tabs.tabText(window.tabs.indexOf(workspace)) == "Cover and template"
+    assert not any("Cover and template" in action.text() for action in window.menuBar().actions())
+    assert workspace.navigation.tabPosition() == QTabWidget.TabPosition.North
+    assert workspace.navigation.count() == 2
+    assert [workspace.navigation.tabText(i) for i in range(workspace.navigation.count())] == [
+        "Template presets", "Cover and print"
+    ]
+    workspace.navigation.setCurrentIndex(1)
+    assert workspace.navigation.currentWidget() is workspace.cover_print_screen
+    workspace.navigation.setCurrentIndex(0)
     area = qapp.primaryScreen().availableGeometry()
     assert window.height() <= area.height()
     assert window.minimumHeight() <= area.height()

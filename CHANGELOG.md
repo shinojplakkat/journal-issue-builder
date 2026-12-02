@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.9
+
+- Moved the main workflow navigation and cover/template workspace selectors to horizontal tabs.
+- Removed duplicate Cover and template menu shortcuts.
+
 ## 0.9.8
 
 - Combined cover, template and print controls into one workspace with left-side navigation.
@@ -118,4 +123,4 @@
 
 ## Earlier releases
 
-See the **Version history** tab under Help → About for release summaries from 0.1.0 through 0.9.4.
+See the **Version history** tab under Help → About for release summaries from 0.1.0 through 0.9.9.

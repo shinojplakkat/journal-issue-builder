@@ -144,9 +144,8 @@ class MainWindow(QMainWindow):
         ]
         for title, screen in self.screens:
             self.tabs.addTab(screen, title)
-        self.tabs.setTabPosition(QTabWidget.TabPosition.West)
+        self.tabs.setTabPosition(QTabWidget.TabPosition.North)
         self.tabs.setDocumentMode(True)
-        self.template_screen = self.screens[4][1].template_screen
         self.setCentralWidget(self.tabs)
         self.statusBar().showMessage("Ready")
         self.statusBar().setSizeGripEnabled(True)
@@ -171,19 +170,6 @@ class MainWindow(QMainWindow):
         quit_action = QAction("Quit", self)
         quit_action.triggered.connect(self.close)
         file_menu.addAction(quit_action)
-        template_menu = self.menuBar().addMenu("&Cover and template")
-        workspace = self.screens[4][1]
-        template_action = QAction("Template presets and live pages", self)
-        template_action.triggered.connect(lambda: (self.tabs.setCurrentWidget(workspace), workspace.navigation.setCurrentRow(0)))
-        template_menu.addAction(template_action)
-        cover_action = QAction("Cover options", self)
-        cover_action.triggered.connect(lambda: (self.tabs.setCurrentWidget(workspace), workspace.navigation.setCurrentRow(1)))
-        template_menu.addAction(cover_action)
-        print_action = QAction("Print options", self)
-        print_action.triggered.connect(lambda: (self.tabs.setCurrentWidget(workspace), workspace.navigation.setCurrentRow(1)))
-        template_menu.addAction(print_action)
-        template_menu.addSeparator()
-        template_menu.addAction("Save template", self.template_screen.save)
         window_menu = self.menuBar().addMenu("&Window")
         minimize = QAction("Minimize window", self)
         minimize.setShortcut("Ctrl+Shift+I")

@@ -6,6 +6,8 @@ from .. import __version__
 
 
 RELEASES = [
+    ("0.9.9", "Horizontal workflow navigation",
+     "Moved the main workflow navigation and cover/template workspace selectors to horizontal tabs, and removed duplicate Cover and template menu shortcuts."),
     ("0.9.8", "Unified cover and template workspace",
      "Combined cover, template and print controls into one workspace with left-side navigation. Preset previews are available without opening a journal first, and the main workflow tabs now sit on the left."),
     ("0.9.6", "Editable journal cover presets",
