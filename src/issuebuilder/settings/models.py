@@ -107,6 +107,12 @@ class JournalSettings(Record):
     design_primary_color: str = "#17324D"
     design_accent_color: str = "#B58A3A"
     cover_tagline: str = ""
+    cover_layout: str = "classic"
+    cover_title_position: str = "center"
+    cover_logo_position: str = "top_right"
+    cover_text_alignment: str = "center"
+    cover_title_font: str = "Liberation Sans"
+    cover_show_tagline: bool = True
     back_cover_text: str = ""
     contents_heading: str = "Contents"
     editorial_heading: str = "Editorial Board"

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.6
+
+- Added five complete editable journal cover presets with palette, title placement, logo placement, cover font, alignment and tagline controls.
+- Applied cover template settings to generated cover exports and the live Template preview.
+
 ## 0.9.5
 
 - Added per-part labels when editing or splitting Review blocks, so merged PDF text can be separated into title, author, abstract and body rows.

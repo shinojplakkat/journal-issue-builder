@@ -370,6 +370,15 @@ def _cover_text(journal: JournalSettings, issue: IssueSettings, layout, side: st
     white_text = RGBColor(255, 255, 255)
     align = WD_ALIGN_PARAGRAPH.CENTER
     if side == "front":
+        template_alignment = {
+            "left": WD_ALIGN_PARAGRAPH.LEFT,
+            "center": WD_ALIGN_PARAGRAPH.CENTER,
+            "right": WD_ALIGN_PARAGRAPH.RIGHT,
+        }.get(getattr(journal, "cover_text_alignment", "center"), WD_ALIGN_PARAGRAPH.CENTER)
+        logo_position = (getattr(journal, "cover_logo_position", "top_right")
+                         if issue.cover.logo_position == "top_right" else issue.cover.logo_position)
+        title_position = getattr(journal, "cover_title_position", "center")
+        title_font = getattr(journal, "cover_title_font", "") or layout.heading_font
         values = {
             "journal_name": journal.title,
             "issue_name": issue.title,
@@ -421,19 +430,21 @@ def _cover_text(journal: JournalSettings, issue: IssueSettings, layout, side: st
                         or key == "issue_metadata"):
                     page_width, _ = PAPER_SIZES_MM[layout.page_size]
                     available_width = page_width - layout.margin_inside - layout.margin_outside
-                    if position == "top" and issue.cover.logo_position in ("top_left", "top_right"):
+                    if position == "top" and logo_position in ("top_left", "top_right"):
                         available_width -= 28
                     size = max(6, min(size, available_width * 2.83465 / max(1, len(text) * .62)))
                 paragraph = page.para(text, size=size,
                                       bold=key == "journal_name", italic=key == "issue_name",
-                                      before=((height * (.06 if position == "top" else .48)) * 2.83
+                                      before=((height * ({"top": .06, "center": .28, "bottom": .48}.get(title_position, .28)
+                                                         if position == "top" else .48)) * 2.83
                                               if first and position == "top" else
                                               (height * .56 * 2.83 if first else 0)),
                                       after=5, colour=white_text,
-                                      align=WD_ALIGN_PARAGRAPH.LEFT if position == "top" else WD_ALIGN_PARAGRAPH.CENTER)
-                if position == "top" and issue.cover.logo_position == "top_right":
+                                      font=title_font if key == "journal_name" else None,
+                                      align=template_alignment if position == "top" else WD_ALIGN_PARAGRAPH.CENTER)
+                if position == "top" and logo_position == "top_right":
                     paragraph.paragraph_format.right_indent = Mm(28)
-                elif position == "top" and issue.cover.logo_position == "top_left":
+                elif position == "top" and logo_position == "top_left":
                     paragraph.paragraph_format.left_indent = Mm(28)
                 first = False
     else:
@@ -492,8 +503,10 @@ def cover_pages(journal_folder: JournalFolder, issue_folder: IssueFolder, journa
         compose.overlay_page(background, [Layer(accent_layer), Layer(_cover_band(width, height)),
                                            Layer(text_pages[f"{side}_text"])], target)
         if side == "front" and issue.cover.logo_image:
+            logo_position = (getattr(journal, "cover_logo_position", "top_right")
+                             if issue.cover.logo_position == "top_right" else issue.cover.logo_position)
             add_logo(target, issue_folder.assets / issue.cover.logo_image, folder / ".front_logo.pdf",
-                     _mm(width), _mm(height), issue.cover.logo_position)
+                     _mm(width), _mm(height), logo_position)
             (folder / ".front_logo.pdf").replace(target)
         return target
 

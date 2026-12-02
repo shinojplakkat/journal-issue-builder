@@ -6,6 +6,8 @@ from .. import __version__
 
 
 RELEASES = [
+    ("0.9.6", "Editable journal cover presets",
+     "Added five complete editable cover presets with palettes, title and logo placement, cover title fonts, alignment and tagline controls. Applied the selected cover template to live previews and generated cover exports."),
     ("0.9.5", "Editable Review block splitting and labels",
      "Lets editors split a merged PDF text block into separate parts and assign each part its own label, such as title, author, abstract or body. "
      "Adds line-by-line splitting for PDF-derived text and removes duplicate Review action controls."),

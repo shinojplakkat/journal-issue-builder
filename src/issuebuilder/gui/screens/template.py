@@ -54,6 +54,13 @@ class TemplateScreen(QWidget):
         self.accent = QLineEdit()
         self.primary.setMaxLength(7)
         self.accent.setMaxLength(7)
+        self.cover_title_position = combo([("top", "Top"), ("center", "Centre"), ("bottom", "Bottom")], "center")
+        self.cover_logo_position = combo([("top_left", "Top left"), ("top_right", "Top right"),
+                                          ("middle", "Centre"), ("watermark", "Watermark")], "top_right")
+        self.cover_text_alignment = combo([("left", "Left"), ("center", "Centre"), ("right", "Right")], "center")
+        self.cover_title_font = font_box("Liberation Sans")
+        self.cover_show_tagline = QCheckBox("Show cover tagline")
+        self.cover_show_tagline.setChecked(True)
         self.journal_fields: dict[str, QLineEdit] = {}
         self.text_fields: dict[str, QPlainTextEdit] = {}
         self.issue_title = QLineEdit()
@@ -91,8 +98,17 @@ class TemplateScreen(QWidget):
         design_form.addRow("Template", self.design)
         design_form.addRow("Primary color", self._color_row(self.primary, "Primary"))
         design_form.addRow("Accent color", self._color_row(self.accent, "Accent"))
-        design_form.addRow(note("Templates include page decoration, heading treatment and color. The preview shows the selected design on several page types."))
+        design_form.addRow(note("Five complete cover systems are included. Selecting a preset fills the preview and its palette; refine the cover with the controls below."))
         left.addWidget(design_box)
+
+        cover_box = QGroupBox("Cover preset and placement")
+        cover_form = QFormLayout(cover_box)
+        cover_form.addRow("Title placement", self.cover_title_position)
+        cover_form.addRow("Logo placement", self.cover_logo_position)
+        cover_form.addRow("Cover title font", self.cover_title_font)
+        cover_form.addRow("Text alignment", self.cover_text_alignment)
+        cover_form.addRow(self.cover_show_tagline)
+        left.addWidget(cover_box)
 
         details_box = QGroupBox("Journal and issue details")
         details_form = QFormLayout(details_box)
@@ -173,6 +189,8 @@ class TemplateScreen(QWidget):
         right_layout.addWidget(QLabel("Live page preview"))
         self.preview_page = combo(PAGE_CHOICES, "front_cover")
         right_layout.addWidget(self.preview_page)
+        self.cover_summary = note("")
+        right_layout.addWidget(self.cover_summary)
         self.preview = QTextBrowser()
         self.preview.setOpenExternalLinks(False)
         self.preview.setStyleSheet("background: #e7edf4; border: 0;")
@@ -204,6 +222,10 @@ class TemplateScreen(QWidget):
         for widget in (self.page_size, self.month, self.body_font, self.heading_font,
                        self.alignment, self.number_position):
             widget.currentIndexChanged.connect(self.update_preview)
+        for widget in (self.cover_title_position, self.cover_logo_position, self.cover_title_font,
+                       self.cover_text_alignment):
+            widget.currentIndexChanged.connect(self.update_preview)
+        self.cover_show_tagline.toggled.connect(self.update_preview)
         self.header_on.toggled.connect(self.update_preview)
         for box in self.page_on.values():
             box.toggled.connect(self.update_preview)
@@ -238,6 +260,17 @@ class TemplateScreen(QWidget):
         values = DESIGNS.get(self.design.currentData(), DESIGNS["classic"])
         self.primary.setText(values[1])
         self.accent.setText(values[2])
+        cover_defaults = {
+            "classic": ("center", "top_right", "center"),
+            "geometry": ("top", "top_left", "left"),
+            "botanical": ("bottom", "middle", "center"),
+            "minimal": ("top", "top_right", "left"),
+            "colorblock": ("center", "watermark", "center"),
+        }
+        position, logo, alignment = cover_defaults.get(self.design.currentData(), cover_defaults["classic"])
+        set_combo(self.cover_title_position, position)
+        set_combo(self.cover_logo_position, logo)
+        set_combo(self.cover_text_alignment, alignment)
         self.update_preview()
 
     def apply_font_profile(self, *_args) -> None:
@@ -264,6 +297,11 @@ class TemplateScreen(QWidget):
         set_combo(self.design, journal.design_template)
         self.primary.setText(journal.design_primary_color)
         self.accent.setText(journal.design_accent_color)
+        set_combo(self.cover_title_position, journal.cover_title_position)
+        set_combo(self.cover_logo_position, journal.cover_logo_position)
+        set_combo(self.cover_text_alignment, journal.cover_text_alignment)
+        self.cover_title_font.setCurrentText(journal.cover_title_font)
+        self.cover_show_tagline.setChecked(journal.cover_show_tagline)
         if issue_folder is not None:
             issue = issue_folder.load()
             self.issue_title.setText(issue.title)
@@ -307,6 +345,12 @@ class TemplateScreen(QWidget):
         journal.design_template = self.design.currentData()
         journal.design_primary_color = self.primary.text().strip()
         journal.design_accent_color = self.accent.text().strip()
+        journal.cover_layout = journal.design_template
+        journal.cover_title_position = self.cover_title_position.currentData()
+        journal.cover_logo_position = self.cover_logo_position.currentData()
+        journal.cover_text_alignment = self.cover_text_alignment.currentData()
+        journal.cover_title_font = self.cover_title_font.currentText().strip() or journal.cover_title_font
+        journal.cover_show_tagline = self.cover_show_tagline.isChecked()
         if self.loaded_title and journal.title != self.loaded_title and not ask(
             self, "Journal title changed",
             "An ISSN is tied to the journal title. Changing the title may need a new ISSN from the ISSN centre.\n\nSave the new title?",
@@ -361,6 +405,12 @@ class TemplateScreen(QWidget):
         journal.design_template = self.design.currentData() or "classic"
         journal.design_primary_color = self.primary.text()
         journal.design_accent_color = self.accent.text()
+        journal.cover_layout = journal.design_template
+        journal.cover_title_position = self.cover_title_position.currentData() or "center"
+        journal.cover_logo_position = self.cover_logo_position.currentData() or "top_right"
+        journal.cover_text_alignment = self.cover_text_alignment.currentData() or "center"
+        journal.cover_title_font = self.cover_title_font.currentText() or "Liberation Sans"
+        journal.cover_show_tagline = self.cover_show_tagline.isChecked()
         if issue_folder is not None:
             settings = issue_folder.load()
             settings.title = self.issue_title.text()
@@ -420,6 +470,10 @@ class TemplateScreen(QWidget):
             "colorblock": f"border-top:18px solid {primary}; border-left:16px solid {accent};",
         }
         decoration = decorations.get(journal.design_template, decorations["classic"])
+        cover_position = getattr(journal, "cover_title_position", "center")
+        cover_alignment = getattr(journal, "cover_text_alignment", "center")
+        cover_font = esc(getattr(journal, "cover_title_font", heading_font) or heading_font)
+        cover_logo_position = getattr(journal, "cover_logo_position", "top_right")
         articles_text = []
         for article in articles:
             if getattr(article, "include", True):
@@ -438,8 +492,11 @@ class TemplateScreen(QWidget):
                                 for title, authors in articles_text)
         if selected == "front_cover":
             page_bg, fg = primary, "#ffffff"
-            contents = (f"<div class='logo'>{logo_html or '✦'}</div><h1>{esc(journal.title)}</h1>"
-                        f"<p class='tagline'>{esc(journal.cover_tagline or 'A journal of research and ideas')}</p>"
+            logo_class = f"logo {cover_logo_position}"
+            tagline = (f"<p class='tagline'>{esc(journal.cover_tagline or 'A journal of research and ideas')}</p>"
+                       if getattr(journal, "cover_show_tagline", True) else "")
+            contents = (f"<div class='{logo_class}'>{logo_html or '✦'}</div><div class='cover-title {cover_position}'>"
+                        f"<h1>{esc(journal.title)}</h1>{tagline}</div>"
                         f"<div class='issue'>{esc(issue_title)}<br>Volume {volume} · Issue {number}<br>{esc(month)} {year}</div>"
                         f"<div class='publisher'>{esc(journal.publisher)}</div>")
         elif selected == "back_cover":
@@ -526,7 +583,11 @@ class TemplateScreen(QWidget):
             f"p,li{{margin-bottom:{self.paragraph_space.value()+5}pt}}"
             ".logo{text-align:center;margin:16px 0 20px;font-size:24pt;color:"
             + ("#ffffff" if selected == "front_cover" else primary) + ";}"
-            f".tagline{{text-align:center;color:{accent};font-style:italic;margin-top:32px}}"
+            f".logo.top_left{{text-align:left}}.logo.top_right{{text-align:right}}.logo.middle,.logo.watermark{{text-align:center}}"
+            f".logo.watermark{{opacity:.22;margin:80px 0 -30px}}"
+            f".cover-title{{text-align:{cover_alignment};font-family:{cover_font}}}.cover-title.top{{margin-top:10px}}"
+            f".cover-title.center{{margin-top:70px}}.cover-title.bottom{{margin-top:160px}}"
+            f".cover-title h1{{text-align:{cover_alignment}}}.tagline{{text-align:{cover_alignment};color:{accent};font-style:italic;margin-top:32px}}"
             ".issue,.publisher{text-align:center;margin-top:28px}.publisher{font-size:.9em}"
             ".rule,.accent-rule{height:4px;margin:14px auto;width:48%}"
             ".running-header{font-size:7pt;border-bottom:1px solid #cbd5e1;padding-bottom:6px;margin-bottom:18px}"
@@ -537,4 +598,12 @@ class TemplateScreen(QWidget):
             f"{hidden}{header}{accent_rule if selected not in ('front_cover','back_cover') else ''}{contents}{page_number}"
             "</article></body></html>"
         )
+        if selected == "front_cover":
+            self.cover_summary.setText(
+                f"Preset: {DESIGNS.get(journal.design_template, DESIGNS['classic'])[0]}  ·  "
+                f"Title: {cover_position}  ·  Logo: {cover_logo_position}  ·  "
+                f"Font: {getattr(journal, 'cover_title_font', heading_font)}"
+            )
+        else:
+            self.cover_summary.setText("Select Front cover to edit and preview the complete cover preset.")
         return html
