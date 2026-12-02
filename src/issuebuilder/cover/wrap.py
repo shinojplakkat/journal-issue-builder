@@ -506,7 +506,9 @@ def cover_pages(journal_folder: JournalFolder, issue_folder: IssueFolder, journa
             logo_position = (getattr(journal, "cover_logo_position", "top_right")
                              if issue.cover.logo_position == "top_right" else issue.cover.logo_position)
             add_logo(target, issue_folder.assets / issue.cover.logo_image, folder / ".front_logo.pdf",
-                     _mm(width), _mm(height), logo_position)
+                     _mm(width), _mm(height), logo_position,
+                     getattr(journal, "cover_logo_offset_x_mm", 0),
+                     getattr(journal, "cover_logo_offset_y_mm", 0))
             (folder / ".front_logo.pdf").replace(target)
         return target
 

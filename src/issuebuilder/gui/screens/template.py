@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from html import escape
+from pathlib import Path
+import shutil
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QCheckBox, QColorDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout,
-                               QLabel, QLineEdit, QPushButton, QPlainTextEdit, QScrollArea, QSplitter,
+                               QFileDialog, QLabel, QLineEdit, QPushButton, QPlainTextEdit, QScrollArea, QSplitter,
                                QTextBrowser, QVBoxLayout, QWidget)
 
 from ...settings.designs import DESIGNS, palette
@@ -59,6 +61,9 @@ class TemplateScreen(QWidget):
                                           ("middle", "Centre"), ("watermark", "Watermark")], "top_right")
         self.cover_text_alignment = combo([("left", "Left"), ("center", "Centre"), ("right", "Right")], "center")
         self.cover_title_font = font_box("Liberation Sans")
+        self.cover_title_color = QLineEdit("#FFFFFF")
+        self.cover_logo_x = spin(0, -100, 100, 0.5, 1, " mm", click_only=True)
+        self.cover_logo_y = spin(0, -100, 100, 0.5, 1, " mm", click_only=True)
         self.cover_show_tagline = QCheckBox("Show cover tagline")
         self.cover_show_tagline.setChecked(True)
         self.journal_fields: dict[str, QLineEdit] = {}
@@ -75,6 +80,8 @@ class TemplateScreen(QWidget):
                                   [(key, label) for key, label in FONT_PROFILE_LABELS.items()])
         self.body_font = font_box("Liberation Serif")
         self.heading_font = font_box("Liberation Sans")
+        self.body_color = QLineEdit("#1F2937")
+        self.heading_color = QLineEdit("#17324D")
         self.alignment = combo([("left", "Left"), ("center", "Centre"),
                                 ("right", "Right"), ("justify", "Justified")], "justify")
         self.body_pt = spin(11, 5, 40, 0.5, 1, " pt", click_only=True)
@@ -87,6 +94,9 @@ class TemplateScreen(QWidget):
         self.header_on = QCheckBox("Show running header")
         self.number_position = combo([("outside", "Outside corner"), ("centre", "Centre")], "outside")
         self.page_on: dict[str, QCheckBox] = {}
+        self.cover_image_label = QLabel("No cover picture selected")
+        self.cover_image_button = QPushButton("Choose cover picture…")
+        self.cover_image_button.clicked.connect(self.choose_cover_image)
 
         left_content = QWidget()
         left = QVBoxLayout(left_content)
@@ -106,7 +116,14 @@ class TemplateScreen(QWidget):
         cover_form.addRow("Title placement", self.cover_title_position)
         cover_form.addRow("Logo placement", self.cover_logo_position)
         cover_form.addRow("Cover title font", self.cover_title_font)
+        cover_form.addRow("Cover title color", self._color_row(self.cover_title_color, "Cover title"))
         cover_form.addRow("Text alignment", self.cover_text_alignment)
+        cover_form.addRow("Logo horizontal offset", self.cover_logo_x)
+        cover_form.addRow("Logo vertical offset", self.cover_logo_y)
+        image_row = QHBoxLayout()
+        image_row.addWidget(self.cover_image_button)
+        image_row.addWidget(self.cover_image_label, 1)
+        cover_form.addRow("Cover picture", image_row)
         cover_form.addRow(self.cover_show_tagline)
         left.addWidget(cover_box)
 
@@ -146,6 +163,8 @@ class TemplateScreen(QWidget):
         layout_form.addRow("Font profile", self.font_profile)
         layout_form.addRow("Body font", self.body_font)
         layout_form.addRow("Heading font", self.heading_font)
+        layout_form.addRow("Body color", self._color_row(self.body_color, "Body"))
+        layout_form.addRow("Heading color", self._color_row(self.heading_color, "Heading"))
         layout_form.addRow("Body size", self.body_pt)
         layout_form.addRow("Title size", self.title_pt)
         layout_form.addRow("Heading 1 size", self.h1_pt)
@@ -217,7 +236,8 @@ class TemplateScreen(QWidget):
         for field in self.issue_text_fields.values():
             field.textChanged.connect(self.update_preview)
         for widget in (self.volume, self.number, self.year, self.body_pt, self.title_pt,
-                       self.h1_pt, self.h2_pt, self.paragraph_space, *self.margins.values()):
+                       self.h1_pt, self.h2_pt, self.paragraph_space, self.cover_logo_x, self.cover_logo_y,
+                       *self.margins.values()):
             widget.valueChanged.connect(self.update_preview)
         for widget in (self.page_size, self.month, self.body_font, self.heading_font,
                        self.alignment, self.number_position):
@@ -225,7 +245,11 @@ class TemplateScreen(QWidget):
         for widget in (self.cover_title_position, self.cover_logo_position, self.cover_title_font,
                        self.cover_text_alignment):
             widget.currentIndexChanged.connect(self.update_preview)
+        for field in (self.cover_title_color, self.body_color, self.heading_color):
+            field.textChanged.connect(self.update_preview)
         self.cover_show_tagline.toggled.connect(self.update_preview)
+        for field in (self.cover_title_color, self.body_color, self.heading_color):
+            field.textChanged.connect(self.update_preview)
         self.header_on.toggled.connect(self.update_preview)
         for box in self.page_on.values():
             box.toggled.connect(self.update_preview)
@@ -255,6 +279,24 @@ class TemplateScreen(QWidget):
         color = QColorDialog.getColor(QColor(field.text()), self, f"Choose {name.lower()} color")
         if color.isValid():
             field.setText(color.name().upper())
+
+    def choose_cover_image(self) -> None:
+        issue = self.state.issue
+        if issue is None:
+            return
+        file, _ = QFileDialog.getOpenFileName(self, "Choose cover picture", "",
+                                              "Images (*.png *.jpg *.jpeg *.webp)")
+        if not file:
+            return
+        issue.assets.mkdir(parents=True, exist_ok=True)
+        source = Path(file)
+        target = issue.assets / ("template_front" + source.suffix.lower())
+        shutil.copyfile(source, target)
+        settings = issue.load()
+        settings.cover.front_image = target.name
+        issue.save(settings)
+        self.cover_image_label.setText(target.name)
+        self.update_preview()
 
     def apply_template_palette(self, *_args) -> None:
         values = DESIGNS.get(self.design.currentData(), DESIGNS["classic"])
@@ -301,6 +343,9 @@ class TemplateScreen(QWidget):
         set_combo(self.cover_logo_position, journal.cover_logo_position)
         set_combo(self.cover_text_alignment, journal.cover_text_alignment)
         self.cover_title_font.setCurrentText(journal.cover_title_font)
+        self.cover_title_color.setText(getattr(journal, "cover_title_color", "#FFFFFF"))
+        self.cover_logo_x.setValue(getattr(journal, "cover_logo_offset_x_mm", 0))
+        self.cover_logo_y.setValue(getattr(journal, "cover_logo_offset_y_mm", 0))
         self.cover_show_tagline.setChecked(journal.cover_show_tagline)
         if issue_folder is not None:
             issue = issue_folder.load()
@@ -315,6 +360,8 @@ class TemplateScreen(QWidget):
             set_combo(self.page_size, layout.page_size)
             self.body_font.setCurrentText(layout.body_font)
             self.heading_font.setCurrentText(layout.heading_font)
+            self.body_color.setText(getattr(layout, "body_color", "#1F2937"))
+            self.heading_color.setText(getattr(layout, "heading_color", journal.design_primary_color))
             self.body_pt.setValue(layout.body_pt)
             self.title_pt.setValue(layout.title_pt)
             self.h1_pt.setValue(layout.h1_pt)
@@ -330,6 +377,7 @@ class TemplateScreen(QWidget):
             set_combo(self.font_profile, profile)
             for key, box in self.page_on.items():
                 box.setChecked(bool(layout.parts_on.get(key, False)))
+            self.cover_image_label.setText(settings.cover.front_image or "No cover picture selected")
         self.loading = False
         self.update_preview()
 
@@ -350,6 +398,9 @@ class TemplateScreen(QWidget):
         journal.cover_logo_position = self.cover_logo_position.currentData()
         journal.cover_text_alignment = self.cover_text_alignment.currentData()
         journal.cover_title_font = self.cover_title_font.currentText().strip() or journal.cover_title_font
+        journal.cover_title_color = self.cover_title_color.text().strip() or journal.cover_title_color
+        journal.cover_logo_offset_x_mm = self.cover_logo_x.value()
+        journal.cover_logo_offset_y_mm = self.cover_logo_y.value()
         journal.cover_show_tagline = self.cover_show_tagline.isChecked()
         if self.loaded_title and journal.title != self.loaded_title and not ask(
             self, "Journal title changed",
@@ -372,6 +423,8 @@ class TemplateScreen(QWidget):
             layout.page_size = self.page_size.currentData()
             layout.body_font = self.body_font.currentText().strip() or layout.body_font
             layout.heading_font = self.heading_font.currentText().strip() or layout.heading_font
+            layout.body_color = self.body_color.text().strip() or layout.body_color
+            layout.heading_color = self.heading_color.text().strip() or layout.heading_color
             layout.body_pt = self.body_pt.value()
             layout.title_pt = self.title_pt.value()
             layout.h1_pt = self.h1_pt.value()
@@ -410,6 +463,9 @@ class TemplateScreen(QWidget):
         journal.cover_logo_position = self.cover_logo_position.currentData() or "top_right"
         journal.cover_text_alignment = self.cover_text_alignment.currentData() or "center"
         journal.cover_title_font = self.cover_title_font.currentText() or "Liberation Sans"
+        journal.cover_title_color = self.cover_title_color.text() or "#FFFFFF"
+        journal.cover_logo_offset_x_mm = self.cover_logo_x.value()
+        journal.cover_logo_offset_y_mm = self.cover_logo_y.value()
         journal.cover_show_tagline = self.cover_show_tagline.isChecked()
         if issue_folder is not None:
             settings = issue_folder.load()
@@ -423,6 +479,8 @@ class TemplateScreen(QWidget):
             settings.layout.page_size = self.page_size.currentData() or settings.layout.page_size
             settings.layout.body_font = self.body_font.currentText() or settings.layout.body_font
             settings.layout.heading_font = self.heading_font.currentText() or settings.layout.heading_font
+            settings.layout.body_color = self.body_color.text() or settings.layout.body_color
+            settings.layout.heading_color = self.heading_color.text() or settings.layout.heading_color
             settings.layout.body_pt = self.body_pt.value()
             settings.layout.title_pt = self.title_pt.value()
             settings.layout.h1_pt = self.h1_pt.value()
@@ -454,6 +512,8 @@ class TemplateScreen(QWidget):
         title_size = self.title_pt.value()
         h1_size = self.h1_pt.value()
         alignment = self.alignment.currentData() or "justify"
+        body_color = self.body_color.text().strip() or "#1F2937"
+        heading_color = self.heading_color.text().strip() or primary
         volume = settings.volume if settings else 2
         number = settings.number if settings else 1
         month = settings.month if settings else "January"
@@ -473,7 +533,10 @@ class TemplateScreen(QWidget):
         cover_position = getattr(journal, "cover_title_position", "center")
         cover_alignment = getattr(journal, "cover_text_alignment", "center")
         cover_font = esc(getattr(journal, "cover_title_font", heading_font) or heading_font)
+        cover_title_color = getattr(journal, "cover_title_color", "#FFFFFF") or "#FFFFFF"
         cover_logo_position = getattr(journal, "cover_logo_position", "top_right")
+        logo_x = getattr(journal, "cover_logo_offset_x_mm", 0)
+        logo_y = getattr(journal, "cover_logo_offset_y_mm", 0)
         articles_text = []
         for article in articles:
             if getattr(article, "include", True):
@@ -493,9 +556,14 @@ class TemplateScreen(QWidget):
         if selected == "front_cover":
             page_bg, fg = primary, "#ffffff"
             logo_class = f"logo {cover_logo_position}"
+            cover_style = ""
+            if settings and getattr(settings.cover, "front_image", ""):
+                image_path = self.state.issue.assets / settings.cover.front_image
+                if image_path.is_file():
+                    cover_style = f"background-image:url('{image_path.resolve().as_uri()}');background-size:cover;background-position:center;"
             tagline = (f"<p class='tagline'>{esc(journal.cover_tagline or 'A journal of research and ideas')}</p>"
                        if getattr(journal, "cover_show_tagline", True) else "")
-            contents = (f"<div class='{logo_class}'>{logo_html or '✦'}</div><div class='cover-title {cover_position}'>"
+            contents = (f"<div class='{logo_class}' style='transform:translate({logo_x * 3.78:.1f}px,{logo_y * 3.78:.1f}px)'>{logo_html or '✦'}</div><div class='cover-title {cover_position}'>"
                         f"<h1>{esc(journal.title)}</h1>{tagline}</div>"
                         f"<div class='issue'>{esc(issue_title)}<br>Volume {volume} · Issue {number}<br>{esc(month)} {year}</div>"
                         f"<div class='publisher'>{esc(journal.publisher)}</div>")
@@ -568,13 +636,14 @@ class TemplateScreen(QWidget):
         margin_inside = max(14, min(48, int(self.margins["margin_inside"].value() * 1.25)))
         margin_outside = max(12, min(46, int(self.margins["margin_outside"].value() * 1.25)))
         is_cover = selected in ("front_cover", "back_cover")
-        title_color = "#ffffff" if is_cover and selected == "front_cover" else primary
+        title_color = cover_title_color if selected == "front_cover" else heading_color
+        page_text_color = fg if is_cover else body_color
         accent_rule = f"<div class='accent-rule' style='background:{accent}'></div>"
         html = (
             "<html><body style='background:#e7edf4;margin:8px;'>"
             f"<article style='box-sizing:border-box;width:320px;min-height:455px;margin:auto;position:relative;"
             f"padding:{margin_top}px {margin_outside}px {margin_bottom}px {margin_inside}px;"
-            f"background:{page_bg};color:{fg};{decoration}box-shadow:0 2px 9px #9aa8b8;"
+            f"background:{page_bg};color:{page_text_color};{cover_style if selected == 'front_cover' else ''}{decoration}box-shadow:0 2px 9px #9aa8b8;"
             f"font-family:{body_font};font-size:{self.body_pt.value()}pt;line-height:1.42;text-align:{self.alignment.currentData()};'>"
             "<style>h1,h2,h3{font-family:" + heading_font + ";color:" + title_color + ";}"
             f"h1{{font-size:{title_size}pt;text-align:center;line-height:1.15}}"
@@ -585,7 +654,7 @@ class TemplateScreen(QWidget):
             + ("#ffffff" if selected == "front_cover" else primary) + ";}"
             f".logo.top_left{{text-align:left}}.logo.top_right{{text-align:right}}.logo.middle,.logo.watermark{{text-align:center}}"
             f".logo.watermark{{opacity:.22;margin:80px 0 -30px}}"
-            f".cover-title{{text-align:{cover_alignment};font-family:{cover_font}}}.cover-title.top{{margin-top:10px}}"
+            f".cover-title{{text-align:{cover_alignment};font-family:{cover_font};color:{cover_title_color}}}.cover-title.top{{margin-top:10px}}"
             f".cover-title.center{{margin-top:70px}}.cover-title.bottom{{margin-top:160px}}"
             f".cover-title h1{{text-align:{cover_alignment}}}.tagline{{text-align:{cover_alignment};color:{accent};font-style:italic;margin-top:32px}}"
             ".issue,.publisher{text-align:center;margin-top:28px}.publisher{font-size:.9em}"

@@ -14,7 +14,7 @@ TOP_LOGO_TOP_INSET = 0.025
 
 
 def add_logo(page: Path, logo: Path, target: Path, width_pt: float, height_pt: float,
-             position: str) -> Path:
+             position: str, offset_x_mm: float = 0, offset_y_mm: float = 0) -> Path:
     """Overlay a proportionally scaled logo and return the resulting PDF path."""
     if not logo.is_file():
         return page
@@ -38,6 +38,10 @@ def add_logo(page: Path, logo: Path, target: Path, width_pt: float, height_pt: f
         x, y = (width_pt - draw_w) / 2, (height_pt - draw_h) / 2
     else:
         x, y = width_pt - draw_w - width_pt * .06, height_pt - draw_h - height_pt * TOP_LOGO_TOP_INSET
+    # Fine placement is relative to the selected preset. Positive X moves right;
+    # positive Y moves down, matching the editor's millimetre fields.
+    x += float(offset_x_mm) * 72 / 25.4
+    y -= float(offset_y_mm) * 72 / 25.4
     data = io.BytesIO()
     c = canvas.Canvas(data, pagesize=(width_pt, height_pt))
     if position == "watermark":

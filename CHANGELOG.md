@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.7
+
+- Added integrated cover and template controls, live cover-image preview, typography colors, and millimetre-based logo positioning.
+
 ## 0.9.6
 
 - Added five complete editable journal cover presets with palette, title placement, logo placement, cover font, alignment and tagline controls.
