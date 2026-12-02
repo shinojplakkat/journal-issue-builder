@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.8
+
+- Combined cover, template and print controls into one workspace with left-side navigation.
+- Added preset previews that work without opening a journal first.
+- Moved the main workflow tabs to the left side of the application.
+
 ## 0.9.7
 
 - Added integrated cover and template controls, live cover-image preview, typography colors, and millimetre-based logo positioning.

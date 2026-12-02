@@ -16,7 +16,7 @@ from ..tools.libreoffice import LIBREOFFICE
 from .common import AppState, ClickOnlyComboBox, error, open_folder
 from .about import AboutDialog
 from .screens.books import BooksScreen
-from .screens.cover_print import CoverPrintScreen
+from .screens.cover_template import CoverTemplateScreen
 from .screens.export import ExportScreen
 from .screens.issue import IssueScreen, NewIssueDialog
 from .screens.journal import JournalScreen
@@ -136,7 +136,7 @@ class MainWindow(QMainWindow):
             ("Issue", IssueScreen(self.state)),
             ("Review", ReviewScreen(self.state)),
             ("Layout", LayoutScreen(self.state)),
-            ("Cover and print", CoverPrintScreen(self.state)),
+            ("Cover and template", CoverTemplateScreen(self.state)),
             ("Export", ExportScreen(self.state)),
             ("Offprints", OffprintsScreen(self.state)),
             ("Past issues", PastIssuesScreen(self.state, self.open_past_issue)),
@@ -144,8 +144,9 @@ class MainWindow(QMainWindow):
         ]
         for title, screen in self.screens:
             self.tabs.addTab(screen, title)
-        self.template_screen = TemplateScreen(self.state)
-        self.tabs.insertTab(1, self.template_screen, "Template")
+        self.tabs.setTabPosition(QTabWidget.TabPosition.West)
+        self.tabs.setDocumentMode(True)
+        self.template_screen = self.screens[4][1].template_screen
         self.setCentralWidget(self.tabs)
         self.statusBar().showMessage("Ready")
         self.statusBar().setSizeGripEnabled(True)
@@ -171,12 +172,16 @@ class MainWindow(QMainWindow):
         quit_action.triggered.connect(self.close)
         file_menu.addAction(quit_action)
         template_menu = self.menuBar().addMenu("&Cover and template")
-        template_action = QAction("Edit template and live pages", self)
-        template_action.triggered.connect(lambda: self.tabs.setCurrentWidget(self.template_screen))
+        workspace = self.screens[4][1]
+        template_action = QAction("Template presets and live pages", self)
+        template_action.triggered.connect(lambda: (self.tabs.setCurrentWidget(workspace), workspace.navigation.setCurrentRow(0)))
         template_menu.addAction(template_action)
-        cover_action = QAction("Cover and print settings", self)
-        cover_action.triggered.connect(lambda: self.tabs.setCurrentWidget(self.screens[4][1]))
+        cover_action = QAction("Cover options", self)
+        cover_action.triggered.connect(lambda: (self.tabs.setCurrentWidget(workspace), workspace.navigation.setCurrentRow(1)))
         template_menu.addAction(cover_action)
+        print_action = QAction("Print options", self)
+        print_action.triggered.connect(lambda: (self.tabs.setCurrentWidget(workspace), workspace.navigation.setCurrentRow(1)))
+        template_menu.addAction(print_action)
         template_menu.addSeparator()
         template_menu.addAction("Save template", self.template_screen.save)
         window_menu = self.menuBar().addMenu("&Window")

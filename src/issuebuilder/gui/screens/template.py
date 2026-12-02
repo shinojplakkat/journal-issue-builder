@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QCheckBox, QColorDialog, QFormLayout, QGridLayout
                                QTextBrowser, QVBoxLayout, QWidget)
 
 from ...settings.designs import DESIGNS, palette
-from ...settings.models import MONTHS
+from ...settings.models import IssueSettings, JournalSettings, MONTHS
 from ..common import AppState, ask, combo, info, int_spin, note, set_combo, spin
 from .layout import FONT_PROFILE_LABELS, FONT_PROFILES, PARTS, font_box
 
@@ -324,12 +324,8 @@ class TemplateScreen(QWidget):
     def load(self, *_args) -> None:
         self.loading = True
         journal_folder, issue_folder = self.state.journal, self.state.issue
-        self.setEnabled(journal_folder is not None)
-        if journal_folder is None:
-            self.loading = False
-            self.preview.setHtml("<p>Open a journal to edit its template.</p>")
-            return
-        journal = journal_folder.load_journal()
+        self.setEnabled(True)
+        journal = journal_folder.load_journal() if journal_folder is not None else JournalSettings()
         self.loaded_title = journal.title
         for key, field in self.journal_fields.items():
             field.setText(str(getattr(journal, key)))
@@ -377,7 +373,32 @@ class TemplateScreen(QWidget):
             set_combo(self.font_profile, profile)
             for key, box in self.page_on.items():
                 box.setChecked(bool(layout.parts_on.get(key, False)))
-            self.cover_image_label.setText(settings.cover.front_image or "No cover picture selected")
+            self.cover_image_label.setText(issue.cover.front_image or "No cover picture selected")
+        else:
+            issue = IssueSettings()
+            self.issue_title.setText(issue.title)
+            self.volume.setValue(issue.volume)
+            self.number.setValue(issue.number)
+            set_combo(self.month, issue.month)
+            self.year.setValue(issue.year)
+            set_combo(self.page_size, issue.layout.page_size)
+            self.body_font.setCurrentText(issue.layout.body_font)
+            self.heading_font.setCurrentText(issue.layout.heading_font)
+            self.body_color.setText(issue.layout.body_color)
+            self.heading_color.setText(issue.layout.heading_color)
+            self.body_pt.setValue(issue.layout.body_pt)
+            self.title_pt.setValue(issue.layout.title_pt)
+            self.h1_pt.setValue(issue.layout.h1_pt)
+            self.h2_pt.setValue(issue.layout.h2_pt)
+            self.alignment.setCurrentIndex(max(0, self.alignment.findData(issue.layout.paragraph_alignment)))
+            self.paragraph_space.setValue(issue.layout.paragraph_space_after_pt)
+            for key, box in self.margins.items():
+                box.setValue(getattr(issue.layout, key))
+            self.header_on.setChecked(issue.layout.header_on)
+            set_combo(self.number_position, issue.layout.number_position)
+            for key, box in self.page_on.items():
+                box.setChecked(bool(issue.layout.parts_on.get(key, False)))
+            self.cover_image_label.setText("No cover picture selected")
         self.loading = False
         self.update_preview()
 
@@ -447,9 +468,7 @@ class TemplateScreen(QWidget):
         if self.loading:
             return
         journal_folder, issue_folder = self.state.journal, self.state.issue
-        if journal_folder is None:
-            return
-        journal = journal_folder.load_journal()
+        journal = journal_folder.load_journal() if journal_folder is not None else JournalSettings()
         for key, field in self.journal_fields.items():
             setattr(journal, key, field.text())
         for key, field in self.text_fields.items():
@@ -494,7 +513,7 @@ class TemplateScreen(QWidget):
             settings.layout.parts_on.update({key: box.isChecked() for key, box in self.page_on.items()})
             articles = issue_folder.load_articles(settings)
         else:
-            settings = None
+            settings = IssueSettings()
             articles = []
         self.preview.setHtml(self._page_html(journal, settings, articles, journal_folder))
 
@@ -548,7 +567,7 @@ class TemplateScreen(QWidget):
                              ("Poetics and Social Memory", "B. Researcher")]
         page_parts = (settings.layout.parts_on if settings else {})
         enabled = page_parts.get(selected, True)
-        logo = journal_folder.logo_path(journal)
+        logo = journal_folder.logo_path(journal) if journal_folder is not None else None
         logo_html = (f"<img src='{logo.resolve().as_uri()}' style='max-width:100px; max-height:65px;'>"
                      if logo and logo.is_file() and selected in ("front_cover", "title_page") else "")
         article_rows = "".join(f"<li><b>{esc(title)}</b><br><small>{esc(authors)}</small></li>"
@@ -557,7 +576,7 @@ class TemplateScreen(QWidget):
             page_bg, fg = primary, "#ffffff"
             logo_class = f"logo {cover_logo_position}"
             cover_style = ""
-            if settings and getattr(settings.cover, "front_image", ""):
+            if self.state.issue is not None and getattr(settings.cover, "front_image", ""):
                 image_path = self.state.issue.assets / settings.cover.front_image
                 if image_path.is_file():
                     cover_style = f"background-image:url('{image_path.resolve().as_uri()}');background-size:cover;background-position:center;"

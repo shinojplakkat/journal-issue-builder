@@ -6,6 +6,8 @@ from .. import __version__
 
 
 RELEASES = [
+    ("0.9.8", "Unified cover and template workspace",
+     "Combined cover, template and print controls into one workspace with left-side navigation. Preset previews are available without opening a journal first, and the main workflow tabs now sit on the left."),
     ("0.9.6", "Editable journal cover presets",
      "Added five complete editable cover presets with palettes, title and logo placement, cover title fonts, alignment and tagline controls. Applied the selected cover template to live previews and generated cover exports."),
     ("0.9.5", "Editable Review block splitting and labels",
