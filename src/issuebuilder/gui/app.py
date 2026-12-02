@@ -8,8 +8,8 @@ from pathlib import Path
 from PySide6.QtCore import QSettings, QStandardPaths, Qt
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QHBoxLayout, QLabel, QMainWindow,
-                               QMessageBox, QPlainTextEdit, QPushButton, QTabWidget, QToolBar, QVBoxLayout,
-                               QWidget, QDialog)
+                               QMessageBox, QPlainTextEdit, QPushButton, QButtonGroup, QStackedWidget,
+                               QTabWidget, QToolBar, QToolButton, QVBoxLayout, QWidget, QDialog)
 
 from .. import __version__
 from ..tools.libreoffice import LIBREOFFICE
@@ -40,6 +40,9 @@ QMenu::item { padding: 7px 28px 7px 12px; border-radius: 5px; }
 QTabWidget::pane { background: #f3f6fb; border: 0; }
 QTabBar::tab { background: #e9eef6; color: #475569; padding: 7px 12px; margin-right: 4px; border-top-left-radius: 9px; border-top-right-radius: 9px; }
 QTabBar::tab:selected { background: #ffffff; color: #1d4ed8; font-weight: 600; }
+QPushButton#mainNavigationButton { text-align: left; padding: 10px 12px; border: 0; background: transparent; }
+QPushButton#mainNavigationButton:hover { background: #e8efff; }
+QPushButton#mainNavigationButton:checked { background: #dbeafe; color: #1d4ed8; font-weight: 600; }
 QGroupBox { background: #ffffff; border: 1px solid #dce4ef; border-radius: 11px; margin-top: 14px; padding: 14px 10px 10px 10px; font-weight: 600; }
 QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 0 5px; color: #334155; }
 QLineEdit, QTextEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QComboBox, QTableWidget, QListWidget, QTreeWidget {
@@ -101,6 +104,17 @@ class MainWindow(QMainWindow):
                             Qt.WindowType.WindowMaximizeButtonHint | Qt.WindowType.WindowCloseButtonHint)
         self.state = AppState()
 
+        self.ribbon = QToolBar("Section actions")
+        self.ribbon.setObjectName("contextualRibbon")
+        self.ribbon.setMovable(False)
+        self.ribbon.setFloatable(False)
+        self.ribbon.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        self.ribbon_title = QLabel()
+        self.ribbon_title.setMinimumWidth(125)
+        self.ribbon.addWidget(self.ribbon_title)
+        self._ribbon_actions = []
+        self.addToolBar(self.ribbon)
+
         toolbar = QToolBar("Issue")
         toolbar.setMovable(False)
         self.addToolBar(toolbar)
@@ -130,7 +144,7 @@ class MainWindow(QMainWindow):
         self.book_bar.setVisible(False)
         toolbar.addWidget(self.book_bar)
 
-        self.tabs = QTabWidget()
+        self.tabs = QStackedWidget()
         self.screens = [
             ("Journal", JournalScreen(self.state)),
             ("Issue", IssueScreen(self.state)),
@@ -143,18 +157,51 @@ class MainWindow(QMainWindow):
             ("Book Publishing", BooksScreen(self.settings, self.state)),
         ]
         for title, screen in self.screens:
-            self.tabs.addTab(screen, title)
-        self.tabs.setTabPosition(QTabWidget.TabPosition.North)
-        self.tabs.setDocumentMode(True)
-        self.setCentralWidget(self.tabs)
+            self.tabs.addWidget(screen)
+
+        navigation_panel = QWidget()
+        navigation_panel.setObjectName("mainNavigationPanel")
+        navigation_panel.setFixedWidth(180)
+        navigation_layout = QVBoxLayout(navigation_panel)
+        navigation_layout.setContentsMargins(8, 10, 8, 10)
+        navigation_layout.setSpacing(4)
+        navigation_layout.addWidget(QLabel("<b>Navigation</b>"))
+        self.navigation_group = QButtonGroup(self)
+        self.navigation_group.setExclusive(True)
+        self.navigation_buttons = []
+        for index, (title, _screen) in enumerate(self.screens):
+            button = QPushButton(title)
+            button.setObjectName("mainNavigationButton")
+            button.setCheckable(True)
+            button.setMinimumHeight(38)
+            self.navigation_group.addButton(button, index)
+            navigation_layout.addWidget(button)
+            self.navigation_buttons.append(button)
+        navigation_layout.addStretch()
+        self.navigation_group.idClicked.connect(self.tabs.setCurrentIndex)
+
+        central = QWidget()
+        central_layout = QHBoxLayout(central)
+        central_layout.setContentsMargins(0, 0, 0, 0)
+        central_layout.setSpacing(0)
+        central_layout.addWidget(navigation_panel)
+        central_layout.addWidget(self.tabs, 1)
+        self.setCentralWidget(central)
         self.statusBar().showMessage("Ready")
         self.statusBar().setSizeGripEnabled(True)
         self.build_menus()
         self.state.journal_changed.connect(self.refresh_issue_list)
         self.state.issue_changed.connect(self.refresh_issue_list)
         self.state.message.connect(lambda text: self.statusBar().showMessage(text, 8000))
+        self.state.issue_changed.connect(self._refresh_active_ribbon)
+        self.state.journal_changed.connect(self._refresh_active_ribbon)
+        self.state.data_changed.connect(self._refresh_active_ribbon)
 
         self.tabs.currentChanged.connect(self._tab_changed)
+        for _title, screen in self.screens:
+            for nested_tabs in screen.findChildren(QTabWidget):
+                nested_tabs.currentChanged.connect(self._refresh_active_ribbon)
+        self._tab_changed(self.tabs.currentIndex())
         books_screen = self.screens[-1][1]
         books_screen.book_changed.connect(self._book_changed)
 
@@ -238,11 +285,40 @@ class MainWindow(QMainWindow):
     def _book_changed(self, title: str) -> None:
         self.book_label.setText(title or "(no book selected)")
 
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._refresh_active_ribbon()
+
     def _tab_changed(self, index: int) -> None:
-        title = self.tabs.tabText(index)
+        title = self.screens[index][0]
         on_books = title == "Book Publishing"
         self.issue_bar.setVisible(not on_books)
         self.book_bar.setVisible(on_books)
+        self.navigation_buttons[index].setChecked(True)
+        self._refresh_active_ribbon()
+
+    def _refresh_active_ribbon(self, *_args) -> None:
+        index = self.tabs.currentIndex()
+        if index < 0:
+            return
+        title, screen = self.screens[index]
+        self.ribbon_title.setText(f"<b>{title}</b>")
+        for action in self._ribbon_actions:
+            widget = self.ribbon.widgetForAction(action)
+            self.ribbon.removeAction(action)
+            if widget is not None:
+                widget.deleteLater()
+        self._ribbon_actions.clear()
+        for source in screen.findChildren(QPushButton):
+            if not source.isVisible() or not source.text().strip():
+                continue
+            button = QToolButton(self.ribbon)
+            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+            button.setText(source.text())
+            button.setToolTip(source.toolTip() or source.text())
+            button.setEnabled(source.isEnabled())
+            button.clicked.connect(lambda _checked=False, target=source: target.click())
+            self._ribbon_actions.append(self.ribbon.addWidget(button))
 
     def issue_chosen(self) -> None:
         path = self.issue_box.currentData()

@@ -30,18 +30,43 @@ def test_window_and_screens(qapp, tmp_path, monkeypatch):
 
     window = gui.MainWindow()
     window.show()
-    assert window.tabs.tabPosition() == QTabWidget.TabPosition.North
+    qapp.processEvents()
+    assert [button.text() for button in window.navigation_buttons] == [
+        title for title, _screen in window.screens
+    ]
+    assert window.navigation_buttons[0].isChecked()
+    assert window.tabs.count() == len(window.screens)
+    assert "Journal" in window.ribbon_title.text()
+    ribbon_labels = [
+        window.ribbon.widgetForAction(action).text()
+        for action in window._ribbon_actions
+    ]
+    assert "Save journal details" in ribbon_labels
+    window.navigation_buttons[1].click()
+    qapp.processEvents()
+    assert window.tabs.currentIndex() == 1
+    assert "Add files…" in [
+        window.ribbon.widgetForAction(action).text()
+        for action in window._ribbon_actions
+    ]
     workspace = window.screens[4][1]
-    assert window.tabs.tabText(window.tabs.indexOf(workspace)) == "Cover and template"
+    assert window.tabs.indexOf(workspace) == 4
     assert not any("Cover and template" in action.text() for action in window.menuBar().actions())
     assert workspace.navigation.tabPosition() == QTabWidget.TabPosition.North
     assert workspace.navigation.count() == 2
     assert [workspace.navigation.tabText(i) for i in range(workspace.navigation.count())] == [
         "Template presets", "Cover and print"
     ]
+    window.navigation_buttons[4].click()
     workspace.navigation.setCurrentIndex(1)
+    qapp.processEvents()
     assert workspace.navigation.currentWidget() is workspace.cover_print_screen
+    assert "Save cover and print settings" in [
+        window.ribbon.widgetForAction(action).text()
+        for action in window._ribbon_actions
+    ]
     workspace.navigation.setCurrentIndex(0)
+    window.navigation_buttons[0].click()
     area = qapp.primaryScreen().availableGeometry()
     assert window.height() <= area.height()
     assert window.minimumHeight() <= area.height()
@@ -62,17 +87,19 @@ def test_window_and_screens(qapp, tmp_path, monkeypatch):
     issue.save_article(article)
     window.state.data_changed.emit()
 
-    for index in range(window.tabs.count()):
-        window.tabs.setCurrentIndex(index)
+    for index, button in enumerate(window.navigation_buttons):
+        button.click()
         qapp.processEvents()
+        assert window.tabs.currentIndex() == index
+        assert window.screens[index][0] in window.ribbon_title.text()
 
     # Basic small-screen regression: grab screenshots from each tab.
     window.resize(1200, 740)
     qapp.processEvents()
     shots = tmp_path / "ui_screens"
     shots.mkdir()
-    for index in range(window.tabs.count()):
-        window.tabs.setCurrentIndex(index)
+    for index, button in enumerate(window.navigation_buttons):
+        button.click()
         qapp.processEvents()
         pixmap = window.grab()
         assert not pixmap.isNull()

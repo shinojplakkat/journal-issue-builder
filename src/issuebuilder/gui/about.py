@@ -6,6 +6,8 @@ from .. import __version__
 
 
 RELEASES = [
+    ("0.9.10", "Sidebar and contextual ribbon navigation",
+     "Replaced the vertical workflow tabs with horizontal-text buttons in a left sidebar. Selecting a section updates the top ribbon with its available actions."),
     ("0.9.9", "Horizontal workflow navigation",
      "Moved the main workflow navigation and cover/template workspace selectors to horizontal tabs, and removed duplicate Cover and template menu shortcuts."),
     ("0.9.8", "Unified cover and template workspace",

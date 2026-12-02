@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.10
+
+- Replaced the vertical workflow tabs with a left sidebar of horizontal-text buttons and a contextual top ribbon.
+- The ribbon now shows actions available for the selected screen.
+
 ## 0.9.9
 
 - Moved the main workflow navigation and cover/template workspace selectors to horizontal tabs.
@@ -123,4 +128,4 @@
 
 ## Earlier releases
 
-See the **Version history** tab under Help → About for release summaries from 0.1.0 through 0.9.9.
+See the **Version history** tab under Help → About for release summaries from 0.1.0 through 0.9.10.
