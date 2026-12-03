@@ -47,8 +47,31 @@ def assemble(items: list[tuple[Path | None, int]], width_mm: float, height_mm: f
         if source is None:
             out.add_blank_page(page_size=(mm(width_mm), mm(height_mm)))
         else:
-            out.pages.append(sources.page(source, index))
+            page = sources.page(source, index)
+            box = [float(v) for v in page.mediabox]
+            page_w, page_h = box[2] - box[0], box[3] - box[1]
+            if page_w > page_h * 1.05 and height_mm > width_mm:
+                _append_turned(out, page, mm(width_mm), mm(height_mm))
+            else:
+                out.pages.append(page)
     return out, sources
+
+
+def _append_turned(out: Pdf, page, width: float, height: float) -> None:
+    """A landscape page (a wide table) placed turned on a portrait page."""
+    out.add_blank_page(page_size=(width, height))
+    target = out.pages[-1]
+    form = out.copy_foreign(page.as_form_xobject())
+    name = target.add_resource(form, pikepdf.Name.XObject, prefix="Turned")
+    box = [float(v) for v in page.mediabox]
+    src_w, src_h = box[2] - box[0], box[3] - box[1]
+    scale = min(width / src_h, height / src_w, 1.0)
+    # Turn 90 degrees anticlockwise: the table's top faces the left edge.
+    x_off = (width - src_h * scale) / 2 + src_h * scale
+    y_off = (height - src_w * scale) / 2
+    content = (f"q 0 {scale:.5f} {-scale:.5f} 0 {x_off:.3f} {y_off:.3f} cm "
+               f"1 0 0 1 {-box[0]:.3f} {-box[1]:.3f} cm {name} Do Q").encode()
+    target.obj.Contents = out.make_stream(content)
 
 
 def add_cover_pages(pdf: Pdf, sources: PageSource, front: Path | None, back: Path | None) -> None:

@@ -39,12 +39,56 @@ def _search_paths() -> list[Path]:
     return paths
 
 
+_BUILT_IN_DEFINITION = """%!
+% PDF/A prefix (the same steps as Ghostscript's lib/PDFA_def.ps), used when the
+% installed Ghostscript does not ship that file.
+/ICCProfile (srgb.icc) def
+[/_objdef {icc_PDFA} /type /stream /OBJ pdfmark
+[{icc_PDFA} << /N 3 >> /PUT pdfmark
+[{icc_PDFA} ICCProfile (r) file /PUT pdfmark
+[/_objdef {OutputIntent_PDFA} /type /dict /OBJ pdfmark
+[{OutputIntent_PDFA} <<
+  /Type /OutputIntent
+  /S /GTS_PDFA1
+  /DestOutputProfile {icc_PDFA}
+  /OutputConditionIdentifier (sRGB)
+>> /PUT pdfmark
+[{Catalog} <</OutputIntents [ {OutputIntent_PDFA} ]>> /PUT pdfmark
+"""
+
+
+def _own_folder() -> Path:
+    folder = Path(tempfile.gettempdir()) / "issuebuilder-pdfa-resources"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
 def _pdfa_definition() -> Path | None:
     for folder in _search_paths():
         for candidate in (folder / "PDFA_def.ps", folder.parent.parent / "lib" / "PDFA_def.ps"):
             if candidate.is_file():
                 return candidate
-    return None
+    own = _own_folder() / "lib" / "PDFA_def.ps"
+    own.parent.mkdir(exist_ok=True)
+    if not own.is_file():
+        own.write_text(_BUILT_IN_DEFINITION, encoding="latin-1")
+    return own
+
+
+def _generated_srgb() -> Path | None:
+    """An sRGB profile made by Pillow (LittleCMS) when the system has none."""
+    target = _own_folder() / "iccprofiles" / "srgb.icc"
+    if target.is_file() and target.stat().st_size > 0:
+        return target
+    try:
+        from PIL import ImageCms
+
+        data = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    except Exception:
+        return None
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+    return target
 
 
 def _srgb_profile(definition: Path) -> Path | None:
@@ -58,7 +102,8 @@ def _srgb_profile(definition: Path) -> Path | None:
         Path("C:/Windows/System32/spool/drivers/color/sRGB Color Space Profile.icm"),
     ]
     candidates.extend(definition.parent.parent.glob("iccprofiles/*srgb*.icc"))
-    return next((path for path in candidates if path.is_file()), None)
+    found = next((path for path in candidates if path.is_file()), None)
+    return found or _generated_srgb()
 
 
 def pdfa_support() -> tuple[bool, str]:

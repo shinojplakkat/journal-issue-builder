@@ -11,6 +11,7 @@ from ..pdfops import bookmarks, inspect, merge
 from ..settings.load_save import safe_name, unique_name
 from ..settings.models import IssueSettings, JournalSettings
 from .interior import build_interior
+from . import metadata
 
 PART_TITLES = dict(FRONT_PARTS + BACK_PARTS)
 
@@ -162,7 +163,7 @@ def electronic_issue(plan: Plan, journal: JournalSettings, issue: IssueSettings,
 
 
 def electronic_articles(plan: Plan, journal: JournalSettings, issue: IssueSettings, folder: Path,
-                        *, proof: bool) -> list[Path]:
+                        *, proof: bool, by_article: dict[str, Path] | None = None) -> list[Path]:
     """One PDF per article, cut from the issue so the page numbers match."""
     files = []
     used: set[str] = set()
@@ -183,6 +184,7 @@ def electronic_articles(plan: Plan, journal: JournalSettings, issue: IssueSettin
             author="; ".join(a.name for a in article.authors if a.name),
             subject=f"{journal.title}, Vol. {issue.volume}, No. {issue.number}, {issue.year}, pp. {placement.pages_label}",
             keywords="; ".join(article.keywords),
+            language="ml-IN" if metadata.language(article) == "mal" else "en",
         )
         name = unique_name(f"{issue.slug}_{safe_name(article.first_author_surname, 20)}_"
                            f"{safe_name(article.short_title or article.title, 30)}", used, ".pdf")
@@ -190,4 +192,6 @@ def electronic_articles(plan: Plan, journal: JournalSettings, issue: IssueSettin
         merge.save(pdf, target)
         interior.close()
         files.append(target)
+        if by_article is not None:
+            by_article[article.id] = target
     return files

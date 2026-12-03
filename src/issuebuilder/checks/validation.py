@@ -152,6 +152,16 @@ def _check_article(a: Article, s: IssueSettings, issue_folder: IssueFolder | Non
                                                                f"print quality target is {s.export.min_image_dpi} dpi."))
             except Exception as exc:
                 out.append(Finding("warning", where, f"Could not check image resolution: {exc}"))
+    if issue_folder is not None and a.source_kind == "word" and a.source_file and "images" in a.flags:
+        from ..builder.word_layout import read_image_descriptions
+
+        found = read_image_descriptions(issue_folder.path / a.source_file)
+        described = [bool((a.alt_texts[i] if i < len(a.alt_texts) else "").strip() or text.strip())
+                     for i, text in enumerate(found)]
+        if described and not all(described):
+            out.append(Finding("warning", where, f"{described.count(False)} of {len(described)} picture(s) have no "
+                                                 "description (alt text) for readers who use a screen reader. "
+                                                 "Add them in the article's details (Pictures)."))
     article_text = " ".join(block.text for block in a.blocks)
     if not article_text and issue_folder is not None and a.source_kind == "pdf" and a.source_file:
         source = issue_folder.path / (a.processed_file or a.source_file)

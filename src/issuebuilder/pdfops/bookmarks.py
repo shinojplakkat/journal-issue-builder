@@ -59,7 +59,7 @@ def add_link(pdf: Pdf, page_index: int, rect: tuple[float, float, float, float],
     page.obj.Annots.append(pdf.make_indirect(annot))
 
 
-def set_metadata(pdf: Pdf, title: str, author: str, subject: str, keywords: str) -> None:
+def set_metadata(pdf: Pdf, title: str, author: str, subject: str, keywords: str, language: str = "") -> None:
     pdf.docinfo[Name.Title] = String(title)
     pdf.docinfo[Name.Author] = String(author)
     pdf.docinfo[Name.Subject] = String(subject)
@@ -73,6 +73,18 @@ def set_metadata(pdf: Pdf, title: str, author: str, subject: str, keywords: str)
         meta["pdf:Keywords"] = keywords
     # Open with bookmarks visible and show page labels.
     pdf.Root.PageMode = Name.UseOutlines
+    # Accessibility: the document language (screen readers pick the voice from
+    # it) and the title, not the file name, in the window bar.
+    pdf.Root.Lang = String(language or _guess_language(title + " " + keywords))
+    prefs = pdf.Root.get("/ViewerPreferences", pikepdf.Dictionary())
+    prefs.DisplayDocTitle = True
+    pdf.Root.ViewerPreferences = prefs
+
+
+def _guess_language(text: str) -> str:
+    letters = [c for c in text if c.isalpha()]
+    malayalam = sum(1 for c in letters if "\u0d00" <= c <= "\u0d7f")
+    return "ml-IN" if letters and malayalam / len(letters) > 0.3 else "en"
 
 
 def update_metadata_file(path, title: str, author: str, subject: str, keywords: str) -> None:

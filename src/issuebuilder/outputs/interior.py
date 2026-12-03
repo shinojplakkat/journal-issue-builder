@@ -76,6 +76,7 @@ def build_interior(plan: Plan, journal: JournalSettings, issue: IssueSettings, s
             else:
                 stamp.header = spec.header
         stamps.append(stamp)
-    overlay, doi_links = overlay_pdf(stamps, style_for(issue))
-    sources.keep(apply_overlay(pdf, overlay))
+    deferred: list = []
+    overlay, doi_links = overlay_pdf(stamps, style_for(issue), deferred)
+    sources.keep(apply_overlay(pdf, overlay, deferred, layout.indic_font or "Manjari", keep=sources.keep))
     return Interior(pdf, sources, list(specs), doi_links)

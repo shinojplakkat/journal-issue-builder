@@ -124,3 +124,65 @@ def font_file_present(family: str) -> bool:
         except OSError:
             continue
     return False
+
+
+def _installed_elsewhere(stem_word: str) -> bool:
+    """Is a font whose file name contains stem_word installed on the system or for the user?"""
+    word = stem_word.casefold()
+    if sys.platform == "win32":
+        roots = [Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts",
+                 Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft/Windows/Fonts"]
+    elif sys.platform == "darwin":
+        roots = [Path("/Library/Fonts"), Path.home() / "Library/Fonts"]
+    else:
+        roots = [Path("/usr/share/fonts"), Path("/usr/local/share/fonts"),
+                 Path.home() / ".local/share/fonts", Path.home() / ".fonts"]
+    for root in roots:
+        try:
+            if root.is_dir() and any(word in p.name.casefold() for p in root.rglob("*.[ot]tf")):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def ensure_bundled_fonts() -> list[str]:
+    """Install the bundled Malayalam font (Manjari) for the current user when it
+    is missing, so LibreOffice can typeset Malayalam articles without a manual
+    step. No administrator rights are needed. Returns the files installed."""
+    from ..pdfops.stamp import fonts_dir
+
+    if _installed_elsewhere("manjari"):
+        return []
+    files = sorted(fonts_dir().glob("Manjari-*.otf"))
+    if not files:
+        return []
+    if sys.platform == "win32":
+        root = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Microsoft/Windows/Fonts"
+    elif sys.platform == "darwin":
+        root = Path.home() / "Library/Fonts"
+    else:
+        root = Path.home() / ".local/share/fonts/journal-issue-builder"
+    installed = []
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        for source in files:
+            target = root / source.name
+            shutil.copy2(source, target)
+            installed.append(str(target))
+            if sys.platform == "win32":
+                import ctypes
+                import winreg
+
+                style = source.stem.split("-", 1)[-1]
+                with winreg.CreateKey(winreg.HKEY_CURRENT_USER,
+                                      r"Software\Microsoft\Windows NT\CurrentVersion\Fonts") as key:
+                    winreg.SetValueEx(key, f"Manjari {style} (OpenType)", 0, winreg.REG_SZ, str(target))
+                ctypes.windll.gdi32.AddFontResourceW(str(target))
+        if sys.platform.startswith("linux") and shutil.which("fc-cache"):
+            subprocess.run([shutil.which("fc-cache"), "-f", str(root)], check=False, capture_output=True,
+                           timeout=60)
+    except Exception:
+        return installed
+    font_file_present.cache_clear()
+    return installed

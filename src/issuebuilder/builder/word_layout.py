@@ -713,6 +713,112 @@ def align_body_paragraphs(document, article: Article, layout: LayoutSettings) ->
             paragraph.paragraph_format.space_after = Pt(layout.paragraph_space_after_pt)
 
 
+# --------------------------------------------------------------------------- accessibility, wide tables
+
+def image_descriptions(document) -> list[str]:
+    """The description (alt text) of every picture, in document order."""
+    return [(el.get("descr") or "") for el in document.element.body.iter(qn("wp:docPr"))]
+
+
+def read_image_descriptions(path: Path) -> list[str]:
+    try:
+        return image_descriptions(Document(str(path)))
+    except Exception:
+        return []
+
+
+def apply_alt_texts(document, alt_texts: list[str]) -> None:
+    """Write the editor's descriptions into the pictures; LibreOffice carries
+    them into the PDF as alternate text."""
+    for el, text in zip(document.element.body.iter(qn("wp:docPr")), alt_texts):
+        if text and text.strip():
+            el.set("descr", text.strip())
+
+
+def table_columns(table) -> int:
+    rows = table.findall(qn("w:tr"))
+    return max((len(row.findall(qn("w:tc"))) for row in rows), default=0)
+
+
+WIDE_TABLE_COLUMNS = 6
+LANDSCAPE_TABLE_COLUMNS = 7
+
+
+def shrink_wide_tables(document, layout: LayoutSettings) -> int:
+    """Smaller text in tables with many columns, so they fit the page width."""
+    count = 0
+    size = max(7.0, min(layout.body_pt - 2, layout.ref_pt))
+    for table in document.element.body.iter(qn("w:tbl")):
+        if table_columns(table) < WIDE_TABLE_COLUMNS:
+            continue
+        count += 1
+        for run_pr in table.iter(qn("w:rPr")):
+            for tag in ("w:sz", "w:szCs"):
+                for old in run_pr.findall(qn(tag)):
+                    run_pr.remove(old)
+                el = OxmlElement(tag)
+                el.set(qn("w:val"), str(int(size * 2)))
+                run_pr.append(el)
+        for run in table.iter(qn("w:r")):
+            if run.find(qn("w:rPr")) is None:
+                run_pr = OxmlElement("w:rPr")
+                for tag in ("w:sz", "w:szCs"):
+                    el = OxmlElement(tag)
+                    el.set(qn("w:val"), str(int(size * 2)))
+                    run_pr.append(el)
+                run.insert(0, run_pr)
+    return count
+
+
+def landscape_wide_tables(document, layout: LayoutSettings) -> int:
+    """Put each very wide table on its own landscape page(s).
+
+    The page is turned when the issue is assembled, as printed journals do:
+    the table reads from the bottom up, its top towards the spine side.
+    """
+    from copy import deepcopy
+
+    body = document.element.body
+    final = body.find(qn("w:sectPr"))
+    if final is None:
+        return 0
+    count = 0
+    for table in list(body.iterchildren(qn("w:tbl"))):
+        if table_columns(table) < LANDSCAPE_TABLE_COLUMNS:
+            continue
+        count += 1
+        portrait = deepcopy(final)
+        for el in portrait.findall(qn("w:type")):
+            portrait.remove(el)
+        landscape = deepcopy(portrait)
+        size = landscape.find(qn("w:pgSz"))
+        if size is not None:
+            w, h = size.get(qn("w:w")), size.get(qn("w:h"))
+            size.set(qn("w:w"), h)
+            size.set(qn("w:h"), w)
+            size.set(qn("w:orient"), "landscape")
+        margins = landscape.find(qn("w:pgMar"))
+        if margins is not None:
+            mm = 56.7  # twips per mm
+            margins.set(qn("w:left"), str(int(layout.margin_bottom * mm)))
+            margins.set(qn("w:right"), str(int((layout.margin_top + 4) * mm)))
+            margins.set(qn("w:top"), str(int(layout.margin_outside * mm)))
+            margins.set(qn("w:bottom"), str(int(layout.margin_inside * mm)))
+        for el in landscape.findall(qn("w:cols")):
+            landscape.remove(el)
+        before = OxmlElement("w:p")
+        before_pr = OxmlElement("w:pPr")
+        before_pr.append(portrait)
+        before.append(before_pr)
+        after = OxmlElement("w:p")
+        after_pr = OxmlElement("w:pPr")
+        after_pr.append(landscape)
+        after.append(after_pr)
+        table.addprevious(before)
+        table.addnext(after)
+    return count
+
+
 def prepare_word(source: Path, target: Path, article: Article, layout: LayoutSettings) -> Path:
     """Write the laid-out Word copy that LibreOffice turns into the article PDF."""
     document = Document(str(source))
@@ -732,6 +838,10 @@ def prepare_word(source: Path, target: Path, article: Article, layout: LayoutSet
         restyle(document, apply_reviewed_blocks(document, article), layout)
     else:
         align_body_paragraphs(document, article, layout)
+    apply_alt_texts(document, article.alt_texts)
+    shrink_wide_tables(document, layout)
+    if article.landscape_tables:
+        landscape_wide_tables(document, layout)
     target.parent.mkdir(parents=True, exist_ok=True)
     document.save(str(target))
     return target

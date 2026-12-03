@@ -259,6 +259,8 @@ class ExportSettings(Record):
     print_interior: bool = True
     print_cover: bool = True
     proof_watermark: bool = False
+    publishing_files: bool = True     # Zenodo upload sets, DOAJ XML, CSV, RIS, BibTeX, JATS
+    tagged_pdf: bool = True           # accessible (tagged) article PDFs from LibreOffice
     abstract_word_limit: int = 250
     min_scaled_body_pt: float = 9
     min_image_dpi: int = 300
@@ -351,6 +353,8 @@ class Article(Record):
     mode: str = MODE_JOURNAL
     starts_on: str = RIGHT
     stamp_numbers: bool = True           # add issue page numbers on this article's pages
+    alt_texts: list[str] = field(default_factory=list)   # image descriptions, in document order
+    landscape_tables: bool = False       # put very wide tables on landscape pages
     import_status: str = "ok"            # ok or error
     import_message: str = ""
     page_count: int = 0

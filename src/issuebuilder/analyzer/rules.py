@@ -22,16 +22,31 @@ LOW_CONFIDENCE = 0.6
 # Parts of the article before the abstract / first heading.
 FRONT_LABELS = {"title", "subtitle", "author", "orcid", "email", "institution"}
 
+MALAYALAM_TEXT = re.compile(r"[\u0D00-\u0D7F]")
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 INSTITUTION_WORDS = re.compile(
     r"\b(university|universiti|department|dept\.?|institute|college|school|faculty|centre|center|"
-    r"academy|kalamandalam|research|laboratory|hospital|vidyalaya|vidyapeeth|mahavidyalaya)\b",
+    r"academy|kalamandalam|research|laboratory|hospital|vidyalaya|vidyapeeth|mahavidyalaya)\b"
+    # Malayalam: university, college, department, school, institute, research, professor, Kalamandalam
+    r"|സർവ(്വ)?കലാശാല|സര്‍വ(്വ)?കലാശാല|കോളേജ്|കോളജ്|വകുപ്പ്|വിഭാഗം|സ്കൂൾ|വിദ്യാലയ|സ്ഥാപനം|ഗവേഷണ|ഗവേഷക|"
+    r"പ്രൊഫസർ|പ്രൊഫസര്‍|അദ്ധ്യാപക|അധ്യാപക|കലാമണ്ഡലം|കേന്ദ്രം",
     re.IGNORECASE,
 )
-ABSTRACT_START = re.compile(r"^\s*(abstract|summary)\b\s*[:.\-–—]?\s*", re.IGNORECASE)
-KEYWORDS_START = re.compile(r"^\s*(key\s*-?\s*words?|index terms)\b\s*[:.\-–—]?\s*", re.IGNORECASE)
+# Malayalam: "summary/abstract" and "key words" as authors write them.
+ML_ABSTRACT = r"സംഗ്രഹം|പ്രബന്ധസംഗ്രഹം|പ്രബന്ധ സംഗ്രഹം|സംക്ഷിപ്തം|സംക്ഷേപം|സാരാംശം|സാരസംഗ്രഹം"
+ML_KEYWORDS = (r"താക്കോൽ\s*വാക്കുകൾ|താക്കോല്‍\s*വാക്കുകള്‍|താക്കോൽ\s*പദങ്ങൾ|താക്കോല്‍\s*പദങ്ങള്‍|"
+               r"സൂചക\s*പദങ്ങൾ|സൂചക\s*പദങ്ങള്‍|സൂചകപദങ്ങൾ|മുഖ്യ\s*പദങ്ങൾ|പ്രധാന\s*പദങ്ങൾ|"
+               r"പ്രധാന\s*വാക്കുകൾ|ബീജ\s*പദങ്ങൾ|ബീജപദങ്ങൾ|താക്കോൽവാക്കുകൾ")
+ML_REFERENCES = (r"ഗ്രന്ഥസൂചി|ഗ്രന്ഥസൂചിക|സഹായക\s*ഗ്രന്ഥങ്ങൾ|സഹായക\s*ഗ്രന്ഥങ്ങള്‍|സഹായകഗ്രന്ഥങ്ങൾ|"
+                 r"സഹായ\s*ഗ്രന്ഥങ്ങൾ|അവലംബം|അവലംബങ്ങൾ|അവലംബഗ്രന്ഥങ്ങൾ|റഫറൻസുകൾ|റഫറന്‍സുകള്‍|ഗ്രന്ഥ\s*സൂചി")
+WORD_END = r"(?![\w\u0D00-\u0D7F])"
+ABSTRACT_START = re.compile(r"^\s*(abstract|summary|" + ML_ABSTRACT + ")" + WORD_END + r"\s*[:.\-–—]?\s*",
+                            re.IGNORECASE)
+KEYWORDS_START = re.compile(r"^\s*(key\s*-?\s*words?|index terms|" + ML_KEYWORDS + ")" + WORD_END
+                            + r"\s*[:.\-–—]?\s*", re.IGNORECASE)
 REFERENCES_HEADING = re.compile(
-    r"^\s*(\d+\.?\s*)?(references|bibliography|works cited|works consulted|literature cited|sources)\s*:?\s*$",
+    r"^\s*(\d+\.?\s*)?(references|bibliography|works cited|works consulted|literature cited|sources|"
+    + ML_REFERENCES + r")\s*:?\s*$",
     re.IGNORECASE,
 )
 OTHER_HEADING = re.compile(
@@ -78,6 +93,12 @@ def looks_like_name(text: str) -> bool:
     # A name line does not end like a sentence ("A. K. Rao" ends in a letter).
     if text.rstrip().endswith((".", ":")) and len(words) > 4:
         return False
+    if MALAYALAM_TEXT.search(text):
+        # Malayalam has no capitals: a short line (at most 6 words per name, a
+        # few names) with no sentence ending, institution or e-mail is a name line.
+        names = [n for n in re.split(r"[,;&]|\band\b|\s+ഉം\s+|\s+എന്നിവർ", text) if n.strip()]
+        return len(words) <= 12 and all(len(n.split()) <= 6 for n in names) \
+            and not text.rstrip().endswith(("।", ".", "?"))
     capitalised = sum(1 for w in words if w[0].isupper() or not w[0].isalpha())
     return capitalised / len(words) >= 0.75
 

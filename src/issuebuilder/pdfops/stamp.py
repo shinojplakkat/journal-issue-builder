@@ -94,12 +94,17 @@ def _fit(c: canvas.Canvas, text: str, font: str, size: float, max_width: float) 
     return text.rstrip() + "…"
 
 
-def overlay_pdf(stamps: list[Stamp], style: StampStyle) -> tuple[bytes, list[tuple[int, tuple]]]:
+def overlay_pdf(stamps: list[Stamp], style: StampStyle,
+                deferred: list | None = None) -> tuple[bytes, list[tuple[int, tuple]]]:
     """Draw all stamps, one overlay page per page.
 
     Returns the PDF bytes and the positions of DOI links: [(page, rect)],
-    so the electronic version can make them clickable.
+    so the electronic version can make them clickable. Headers and citation
+    lines the bundled fonts cannot draw (Malayalam) are added to deferred,
+    for pdfops.shaped to typeset with LibreOffice.
     """
+    from .shaped import Deferred
+
     register_fonts()
     buffer = io.BytesIO()
     c = canvas.Canvas(buffer)
@@ -135,6 +140,11 @@ def overlay_pdf(stamps: list[Stamp], style: StampStyle) -> tuple[bytes, list[tup
                 c.drawString(left, header_y, text)
             c.setLineWidth(0.3)
             c.line(left, header_y - 2.5, right, header_y - 2.5)
+        elif s.header and deferred is not None:
+            deferred.append(Deferred(n, s.header, style.header_pt, False, right if s.recto else left, header_y,
+                                     "right" if s.recto else "left", text_width))
+            c.setLineWidth(0.3)
+            c.line(left, header_y - 2.5, right, header_y - 2.5)
 
         if s.citation and printable(s.citation):
             size = style.header_pt - 0.5
@@ -147,6 +157,11 @@ def overlay_pdf(stamps: list[Stamp], style: StampStyle) -> tuple[bytes, list[tup
                 start = left + c.stringWidth(text[: text.index(s.doi_url)], SERIF, size)
                 end = start + c.stringWidth(s.doi_url, SERIF, size)
                 links.append((n, (start, citation_y - 2, end, citation_y + size)))
+        elif s.citation and deferred is not None:
+            size = style.header_pt - 0.5
+            citation_y = header_y - s.citation_y_offset_pt
+            line = s.citation + (f"  {s.doi_url}" if s.doi_url else "")
+            deferred.append(Deferred(n, line, size, False, left, citation_y, "left", text_width))
 
         if s.number:
             c.setFont(SERIF, style.number_pt)
@@ -165,8 +180,9 @@ def overlay_pdf(stamps: list[Stamp], style: StampStyle) -> tuple[bytes, list[tup
     return buffer.getvalue(), links
 
 
-def apply_overlay(pdf: pikepdf.Pdf, overlay: bytes) -> pikepdf.Pdf:
-    """Lay overlay page n over page n of pdf.
+def apply_overlay(pdf: pikepdf.Pdf, overlay: bytes, deferred: list | None = None,
+                  indic_font: str = "Manjari", keep=None) -> pikepdf.Pdf:
+    """Lay overlay page n over page n of pdf, then any typeset (deferred) lines.
 
     Returns the opened overlay; keep it open until pdf has been saved,
     because pikepdf copies the page content only when saving.
@@ -174,4 +190,12 @@ def apply_overlay(pdf: pikepdf.Pdf, overlay: bytes) -> pikepdf.Pdf:
     over = pikepdf.open(io.BytesIO(overlay))
     for page, stamp_page in zip(pdf.pages, over.pages):
         page.add_overlay(stamp_page)
+    if deferred:
+        from .shaped import place
+
+        for opened in place(pdf, deferred, indic_font=indic_font):
+            (keep or _kept.append)(opened)
     return over
+
+
+_kept: list = []   # used only when the caller gives no keep function

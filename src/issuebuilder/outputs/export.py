@@ -21,7 +21,7 @@ from ..settings.load_save import IssueFolder, JournalFolder
 from ..settings.models import GLUE
 from ..tools import ghostscript
 from ..pdfops import inspect, pdfa
-from . import calibration, electronic, offprint, printing
+from . import calibration, electronic, metadata, offprint, printing
 
 
 @dataclass
@@ -73,6 +73,7 @@ def run_export(journal_folder: JournalFolder, issue_folder: IssueFolder,
             result.ok = False
             result.notes.append("No article could be laid out.")
             return result
+        _record_pages(issue_folder, plan)
         # Recheck now that every article PDF exists, so raster images in Word
         # submissions are included in the print-resolution report.
         result.findings = check_issue(journal_folder, issue_folder)
@@ -109,10 +110,38 @@ def run_export(journal_folder: JournalFolder, issue_folder: IssueFolder,
                         result.notes.append("PDF/A output failed its structural check: " + detail)
         elif options.pdfa_electronic:
             result.notes.append("PDF/A was selected, but the electronic issue PDF is switched off.")
+        article_pdfs: dict[str, Path] = {}
         if options.electronic_articles:
             say("Making the article PDFs")
             result.files += electronic.electronic_articles(plan, journal, issue, out / "articles",
-                                                           proof=options.proof_watermark)
+                                                           proof=options.proof_watermark, by_article=article_pdfs)
+            if options.pdfa_electronic and article_pdfs:
+                say("Making PDF/A copies of the article PDFs")
+                made = 0
+                for source in article_pdfs.values():
+                    pdfa_target = source.parent / "pdfa" / f"{source.stem}_pdfa-2b.pdf"
+                    ok, message = ghostscript.make_pdfa2b(source, pdfa_target, title=source.stem)
+                    if ok:
+                        try:
+                            pdfa.restore_links(source, pdfa_target)
+                            valid, detail = inspect.pdfa2b_structure(pdfa_target)
+                        except Exception as error:
+                            valid, detail = False, str(error)
+                        if valid:
+                            result.files.append(pdfa_target)
+                            made += 1
+                            continue
+                        message = detail
+                    pdfa_target.unlink(missing_ok=True)
+                    result.notes.append(f"No PDF/A copy of {source.name}: {message.splitlines()[0]}")
+                if made:
+                    result.notes.append(f"Made PDF/A-2b copies of {made} article PDF(s) (articles/pdfa folder).")
+        if options.publishing_files:
+            say("Making the publishing and indexing files")
+            files, notes = metadata.publishing_files([p.article for p in plan.placements], journal, issue,
+                                                     out / "publishing", article_pdfs)
+            result.files += files
+            result.notes += notes
 
         if options.print_interior or options.print_cover:
             mode = printing.binding_mode(issue)
@@ -181,6 +210,20 @@ def run_export(journal_folder: JournalFolder, issue_folder: IssueFolder,
         result.log = _write_log(out, journal_folder, issue_folder, result, locals().get("plan"))
     say("Done" if result.ok else "Finished with problems")
     return result
+
+
+def _record_pages(issue_folder: IssueFolder, plan: Plan) -> None:
+    """Keep each article's page numbers in its file (citation files, statistics, author index)."""
+    for placement in plan.placements:
+        article = placement.article
+        if (article.start_page, article.end_page) != (placement.first_number, placement.last_number):
+            article.start_page, article.end_page = placement.first_number, placement.last_number
+            try:
+                stored = issue_folder.load_article(article.id)
+                stored.start_page, stored.end_page = placement.first_number, placement.last_number
+                issue_folder.save_article(stored)
+            except (OSError, ValueError):
+                pass
 
 
 def _write_log(out: Path, journal_folder: JournalFolder, issue_folder: IssueFolder,

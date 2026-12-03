@@ -81,6 +81,7 @@ class Submission(Record):
     proof: Proof = field(default_factory=Proof)
     decision: str = ""
     decision_date: str = ""
+    published: str = ""       # date the issue came out
     issue_label: str = ""     # issue it was published in
     article_id: str = ""      # article id in that issue
     notes: str = ""
