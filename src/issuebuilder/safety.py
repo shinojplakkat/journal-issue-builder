@@ -119,13 +119,22 @@ def make_backup(journal: JournalFolder, reason: str = "manual", settings: Backup
 def _plugged_in(pen_folder: Path) -> bool:
     """The pen drive is present when its backup folder can be seen.
 
-    On Windows the drive letter is enough (the folder is created if needed); on
-    Linux the folder chosen on the mounted drive must exist, because the mount
-    point's parent (/media/<user>) is there even when the drive is not.
+    The folder chosen on the drive must exist. On Windows a missing folder is
+    created when its drive letter is present and is a removable drive. (On
+    Linux the mount point's parent, /media/<user>, is there even when the
+    drive is not, so the folder itself must exist.)
     """
-    if os.name == "nt" and pen_folder.anchor:
-        return Path(pen_folder.anchor).exists()
-    return pen_folder.is_dir()
+    if pen_folder.is_dir():
+        return True
+    if os.name == "nt" and pen_folder.anchor and Path(pen_folder.anchor).exists():
+        try:
+            import ctypes
+
+            DRIVE_REMOVABLE = 2
+            return ctypes.windll.kernel32.GetDriveTypeW(pen_folder.anchor) == DRIVE_REMOVABLE
+        except (AttributeError, OSError):
+            return False
+    return False
 
 
 def _prune(folder: Path, keep: int) -> None:
