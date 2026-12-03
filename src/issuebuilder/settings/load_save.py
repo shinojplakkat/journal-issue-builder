@@ -190,7 +190,18 @@ class IssueFolder:
         return Article.from_dict(read_json(self.article_file(article_id)))
 
     def save_article(self, article: Article) -> None:
-        write_json(self.article_file(article.id), article.to_dict())
+        path = self.article_file(article.id)
+        data = article.to_dict()
+        if path.is_file():
+            try:
+                changed = read_json(path) != data
+            except ValueError:
+                changed = True
+            if changed:
+                from ..safety import keep_history
+
+                keep_history(path)
+        write_json(path, data)
 
     def load_articles(self, settings: IssueSettings | None = None) -> list[Article]:
         """Articles in issue order. Missing article files are skipped."""
