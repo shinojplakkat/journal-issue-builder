@@ -30,6 +30,13 @@ def main(out: Path) -> None:
     from issuebuilder.importers.convert import import_files
 
     window = gui.MainWindow()
+    from issuebuilder.gui import login
+    from issuebuilder.auth import Accounts
+    accounts = Accounts.load()
+    dialog = login.LoginDialog(accounts)
+    dialog.show(); app.processEvents(); dialog.grab().save(str(out / "98_login.png")); dialog.close()
+    users = login.UsersDialog(accounts)
+    users.show(); app.processEvents(); users.grab().save(str(out / "98_users.png")); users.close()
     window.resize(1366, 768)
     window.show()
     window.start()
@@ -58,6 +65,24 @@ def main(out: Path) -> None:
             safe = "".join(c if c.isalnum() else "_" for c in name)
             window.grab().save(str(out / f"{safe}.png"))
             count += 1
+    # The Design screen with a real preview
+    design = window.screens[3][1]
+    window.tabs.setCurrentIndex(3)
+    design.load()
+    from issuebuilder.preview import build_preview
+    for key in ("classic", "contemporary", "research"):
+        design.radios[key].setChecked(True)
+        design.keep_details.setChecked(False)
+        design.update_preview = lambda: None
+        design.apply()
+        images = build_preview(window.state.journal, window.state.issue, out.parent / f"preview_{key}")
+        design.preview_ready(images)
+        for page in ("front_cover", "article_first"):
+            design.show_page(page)
+            app.processEvents()
+            window.grab().save(str(out / f"50_design_{key}_{page}.png"))
+            (out / f"60_{key}_{page}.png").write_bytes(images.get(page, b""))
+        (out / f"60_{key}_back_cover.png").write_bytes(images.get("back_cover", b""))
     # The article details dialog
     from issuebuilder.gui.screens.issue import ArticleDialog
     articles = issue.load_articles()

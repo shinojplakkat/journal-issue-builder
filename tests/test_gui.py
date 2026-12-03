@@ -31,46 +31,17 @@ def test_window_and_screens(qapp, tmp_path, monkeypatch):
     window = gui.MainWindow()
     window.show()
     qapp.processEvents()
-    assert [button.text() for button in window.navigation_buttons] == [
-        title for title, _screen in window.screens
-    ]
+    titles = [title for title, _screen in window.screens]
+    assert [button.text() for button in window.navigation_buttons] == titles
+    assert titles == ["Journal", "Issue", "Review", "Design", "Layout", "Cover and print", "Export",
+                      "Offprints", "Past issues", "Books"]
     assert window.navigation_buttons[0].isChecked()
     assert window.tabs.count() == len(window.screens)
-    assert "Journal" in window.ribbon_title.text()
-    ribbon_labels = [
-        window.ribbon.widgetForAction(action).text()
-        for action in window._ribbon_actions
-    ]
-    assert "Save journal details" in ribbon_labels
-    window.navigation_buttons[1].click()
-    qapp.processEvents()
-    assert window.tabs.currentIndex() == 1
-    assert "Add files…" in [
-        window.ribbon.widgetForAction(action).text()
-        for action in window._ribbon_actions
-    ]
-    workspace = window.screens[4][1]
-    assert window.tabs.indexOf(workspace) == 4
-    assert not any("Cover and template" in action.text() for action in window.menuBar().actions())
-    assert workspace.navigation.tabPosition() == QTabWidget.TabPosition.North
-    assert workspace.navigation.count() == 2
-    assert [workspace.navigation.tabText(i) for i in range(workspace.navigation.count())] == [
-        "Template presets", "Cover and print"
-    ]
-    window.navigation_buttons[4].click()
-    workspace.navigation.setCurrentIndex(1)
-    qapp.processEvents()
-    assert workspace.navigation.currentWidget() is workspace.cover_print_screen
-    assert "Save cover and print settings" in [
-        window.ribbon.widgetForAction(action).text()
-        for action in window._ribbon_actions
-    ]
-    workspace.navigation.setCurrentIndex(0)
-    window.navigation_buttons[0].click()
+    assert not hasattr(window, "ribbon"), "the duplicate-button ribbon was removed"
+    menus = [action.text().replace("&", "") for action in window.menuBar().actions()]
+    assert menus == ["File", "Help"]
     area = qapp.primaryScreen().availableGeometry()
     assert window.height() <= area.height()
-    assert window.minimumHeight() <= area.height()
-    assert "Window" in [action.text().replace("&", "") for action in window.menuBar().actions()]
     assert "#f3f6fb" in qapp.styleSheet()
     window.start()
     assert window.state.journal is not None
@@ -91,7 +62,6 @@ def test_window_and_screens(qapp, tmp_path, monkeypatch):
         button.click()
         qapp.processEvents()
         assert window.tabs.currentIndex() == index
-        assert window.screens[index][0] in window.ribbon_title.text()
 
     # Basic small-screen regression: grab screenshots from each tab.
     window.resize(1200, 740)
@@ -116,7 +86,23 @@ def test_window_and_screens(qapp, tmp_path, monkeypatch):
     review.label_changed(1, "heading1")
     assert issue.load_article("a01").blocks[1].label == "heading1"
 
-    layout_screen = window.screens[3][1]
+    design = window.screens[3][1]
+    design.load()
+    design.radios["contemporary"].setChecked(True)
+    design.keep_details.setChecked(False)
+    monkeypatch.setattr(design, "update_preview", lambda: None)
+    design.apply()
+    journal = window.state.journal.load_journal()
+    assert journal.design_template == "contemporary" and journal.reference_style == "apa7"
+    assert journal.title == "Contemporary Arts and Culture Review"
+    assert issue.load().layout.page_size == "170x240"
+    assert issue.load().cover.front_image.startswith("cover_")
+    design.load()
+    design.columns.setCurrentIndex(design.columns.findData("2"))
+    design.save()
+    assert issue.load().layout.columns == 2
+
+    layout_screen = window.screens[4][1]
     layout_screen.load()
     layout_screen.sizes["abstract_pt"].setValue(15)
     layout_screen.sizes["footnote_pt"].setValue(5)
@@ -131,12 +117,12 @@ def test_window_and_screens(qapp, tmp_path, monkeypatch):
     layout_screen.map_script_font()
     assert issue.load().layout.script_fonts["Malayalam"] == "Manjari"
 
-    cover = window.screens[4][1]
+    cover = window.screens[5][1]
     cover.load()
     cover.calculate()
     assert "Spine" in cover.result.text()
 
-    export = window.screens[5][1]
+    export = window.screens[6][1]
     findings = export.run_checks()
     assert isinstance(findings, list)
 
@@ -146,6 +132,30 @@ def test_window_and_screens(qapp, tmp_path, monkeypatch):
     assert issue.load_article("a01").title == "Changed title"
 
     window.close()
+
+
+def test_login_windows(qapp, tmp_path, monkeypatch):
+    from issuebuilder.auth import Accounts
+    from issuebuilder.gui import login
+
+    accounts = Accounts.load(tmp_path / "users.json")
+    dialog = login.LoginDialog(accounts)
+    assert dialog.name.text() == "admin"
+    dialog.password.setText("wrong")
+    dialog.sign_in()
+    assert dialog.user is None and "not correct" in dialog.message.text()
+    dialog.password.setText("admin")
+    dialog.sign_in()
+    assert dialog.user is not None and dialog.user.must_change
+    shown = []
+    monkeypatch.setattr(login, "show_recovery_code", lambda parent, code: shown.append(code))
+    change = login.ChangePasswordDialog(accounts, "admin")
+    change.first.setText("better-pass")
+    change.second.setText("better-pass")
+    change.change()
+    assert shown and accounts.login("admin", "better-pass") is not None
+    users = login.UsersDialog(accounts)
+    assert users.list.count() == 1
 
 
 def test_type_size_spinbox_ignores_wheel(qapp):

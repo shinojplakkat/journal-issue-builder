@@ -6,6 +6,8 @@ from .. import __version__
 
 
 RELEASES = [
+    ("0.10.0", "Complete journal templates, sign-in, APA/MLA references, cleaner screens",
+     "Three complete templates (Humanities Classic, Contemporary Research, Two-column Research) with sample details, designed covers and a preview made by the real export; optional two-column text; 170 x 240 mm, 6 x 9 in and B5 page sizes; user sign-in with admin and recovery code; APA 7 or MLA 9 reference lists; simpler screens; Windows installer again; eleven bug fixes."),
     ("0.9.10", "Sidebar and contextual ribbon navigation",
      "Replaced the vertical workflow tabs with horizontal-text buttons in a left sidebar. Selecting a section updates the top ribbon with its available actions."),
     ("0.9.9", "Horizontal workflow navigation",

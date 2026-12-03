@@ -303,11 +303,11 @@ class CoverPrintScreen(QWidget):
         pickers.addWidget(self.front)
         pickers.addWidget(self.back)
         cover_layout.addLayout(pickers)
-        preview_row = QHBoxLayout()
-        preview_row.addWidget(QLabel("Live front cover preview (approximate)"), 0, Qt.AlignmentFlag.AlignTop)
-        preview_row.addWidget(self.live_cover_preview, 0, Qt.AlignmentFlag.AlignTop)
-        preview_row.addStretch()
-        cover_layout.addLayout(preview_row)
+        # The exact cover is shown on the Design screen (made by the real export);
+        # an approximate drawing here could disagree with it, so it is not shown.
+        self.live_cover_preview.setVisible(False)
+        cover_layout.addWidget(note("To see the finished cover exactly as it will print, use 'Update preview' "
+                                    "on the Design screen."))
         cover_layout.addWidget(self.wrap_preview)
         cover_form = QFormLayout()
         cover_form.addRow("Spine text", self.spine_text)

@@ -25,7 +25,7 @@ from docx.text.run import Run
 
 from ..settings.defaults import PAPER_SIZES_MM
 from ..settings.models import Article, LayoutSettings, MODE_JOURNAL
-from ..settings.script_fonts import noto_family, script_font, scripts_in
+from ..settings.script_fonts import script_font, scripts_in
 
 BLACK = RGBColor(0, 0, 0)
 FRONT_LABELS = ("title", "subtitle", "author", "orcid", "email", "institution", "abstract", "keywords")

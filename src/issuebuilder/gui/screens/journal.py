@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QFileDialog, QFormLayout, QHBoxLayout, QHeaderVie
                                QPlainTextEdit, QPushButton, QScrollArea, QTableWidget, QTableWidgetItem,
                                QVBoxLayout, QWidget)
 
+from ...settings.defaults import PAGE_SIZE_CHOICES
 from ...settings.models import GLUE, STAPLE, BoardMember, JournalSettings
 from ..common import AppState, ask, combo, heading, info, note
 
@@ -27,7 +28,7 @@ class JournalScreen(QWidget):
         for key, label in (("title", "Journal title"), ("short_title", "Short title (headers, spine)"),
                            ("abbreviation", "Abbreviation"), ("print_issn", "Print ISSN"),
                            ("e_issn", "Online ISSN"), ("frequency", "Frequency"),
-                           ("doi_prefix", "DOI prefix (optional)")):
+                           ("doi_prefix", "DOI prefix (optional)"), ("cover_tagline", "Cover tagline")):
             self.fields[key] = QLineEdit()
             form.addRow(label, self.fields[key])
         form.addRow(heading("Publisher"))
@@ -77,13 +78,14 @@ class JournalScreen(QWidget):
         form.addRow(heading("Statements"))
         for key, label in (("aims_scope", "Aims and scope"), ("peer_review", "Peer-review statement"),
                            ("copyright_text", "Copyright text"), ("licence", "Licence (used everywhere)"),
-                           ("notes_for_authors", "Notes for authors")):
+                           ("notes_for_authors", "Notes for authors"),
+                           ("back_cover_text", "Back cover text (empty = aims and scope)")):
             self.texts[key] = QPlainTextEdit()
             self.texts[key].setFixedHeight(64)
             form.addRow(label, self.texts[key])
 
         form.addRow(heading("Defaults for new issues"))
-        self.page_size = combo([("A5", "A5 (148 × 210 mm)"), ("A4", "A4 (210 × 297 mm)")])
+        self.page_size = combo(PAGE_SIZE_CHOICES)
         self.binding = combo([(STAPLE, "Staples (saddle stitch)"), (GLUE, "Glue binding (professional)")])
         form.addRow("Page size", self.page_size)
         form.addRow("Binding", self.binding)

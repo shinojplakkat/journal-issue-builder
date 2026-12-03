@@ -1,7 +1,6 @@
 """Book library storage, deliberately separate from journal/issue folders."""
 from __future__ import annotations
 
-import re
 import shutil
 from pathlib import Path
 

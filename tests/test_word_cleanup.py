@@ -8,7 +8,6 @@ from xml.etree import ElementTree as ET
 
 from docx import Document
 from docx.oxml import OxmlElement
-from docx.oxml.ns import qn
 
 from issuebuilder.importers.docx_reader import clean_copy
 

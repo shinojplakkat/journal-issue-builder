@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFileDialog
                                QScrollArea, QStackedWidget, QTabWidget, QTextEdit, QVBoxLayout, QWidget)
 
 from ...books.export import export_book
-from ...books.models import Book, Contributor, isbn13_valid
+from ...books.models import Contributor, isbn13_valid
 from ...books.storage import BookFolder, BookLibrary
 from ...books.layout import TRIM_SIZE_CHOICES
 from ...books.layout import trim_size_mm
@@ -98,12 +98,10 @@ class BooksScreen(QWidget):
         empty_layout = QVBoxLayout(self.empty_state)
         empty_layout.addStretch()
         empty_layout.addWidget(QLabel("<b>No book yet.</b>"), 0, Qt.AlignmentFlag.AlignHCenter)
-        empty_layout.addWidget(QLabel("Choose a book library or create a new book."), 0, Qt.AlignmentFlag.AlignHCenter)
-        empty_layout.addWidget(note("A book library is a folder that holds your book projects."), 0, Qt.AlignmentFlag.AlignHCenter)
-        empty_new = QPushButton("New book…")
-        empty_new.setMinimumWidth(220)
-        empty_new.clicked.connect(self.new_book)
-        empty_layout.addWidget(empty_new, 0, Qt.AlignmentFlag.AlignHCenter)
+        hint = QLabel("Use <b>New book…</b> or <b>Choose book library…</b> at the top right.<br>"
+                      "A book library is a folder that holds your book projects.")
+        hint.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        empty_layout.addWidget(hint, 0, Qt.AlignmentFlag.AlignHCenter)
         empty_layout.addStretch()
 
         self.tabs = QTabWidget()

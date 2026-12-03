@@ -281,6 +281,7 @@ class ArticleTable(QTableWidget):
 
     def __init__(self, on_drop):
         super().__init__(0, 7)
+        self.verticalHeader().setVisible(False)   # the "#" column already numbers the rows
         self.on_drop = on_drop
         self._settings = QSettings("JournalIssueBuilder", "JournalIssueBuilder")
         self.setHorizontalHeaderLabels(["#", "Title", "Authors", "Type", "Layout", "Pages", "Status"])
@@ -453,14 +454,16 @@ class IssueScreen(QWidget):
         s.month = self.month.currentData()
         s.year = self.year.value()
         s.title = self.title.text().strip()
-        if (self.volume.value(), self.number.value()) != (s.volume, s.number):
-            # Volume and number are part of the folder name; they are shown but kept.
-            info(self, "Volume and issue number",
-                 "Volume and issue number cannot be changed for an existing issue. "
-                 "Create a new issue instead. The other details were saved.")
-            self.volume.setValue(s.volume)
-            self.number.setValue(s.number)
-        issue.save(s)
+        s.volume, s.number = self.volume.value(), self.number.value()
+        try:
+            issue.save(s)   # renames the folder if the number changed; refuses a duplicate
+        except FileExistsError as problem:
+            info(self, "Volume and issue number", str(problem))
+            old = issue.load()
+            self.volume.setValue(old.volume)
+            self.number.setValue(old.number)
+            return
+        self.state.issue_changed.emit()
         self.state.data_changed.emit()
 
     def edit_inside_covers(self) -> None:

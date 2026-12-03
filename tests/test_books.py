@@ -1,7 +1,6 @@
-from pathlib import Path
 
 from issuebuilder.books.export import _chapter_page_labels
-from issuebuilder.books.models import Book, Chapter, Contributor, isbn13_valid
+from issuebuilder.books.models import Chapter, Contributor, isbn13_valid
 from issuebuilder.books.storage import BookLibrary
 
 

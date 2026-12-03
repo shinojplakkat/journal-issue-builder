@@ -87,6 +87,7 @@ class ExportScreen(QWidget):
         log_button.clicked.connect(self.open_log)
         self.progress = QProgressBar()
         self.progress.setRange(0, 1)
+        self.progress.setVisible(False)   # shown only while an export runs
         self.step = QLabel("")
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
@@ -196,6 +197,7 @@ class ExportScreen(QWidget):
             force = True
         journal, issue = self.state.journal, self.state.issue
         self.export_button.setEnabled(False)
+        self.progress.setVisible(True)
         self.progress.setRange(0, 0)  # busy indicator
         self.log.clear()
         self.worker = Worker(lambda progress: run_export(journal, issue, progress, force=force), self)

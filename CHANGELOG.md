@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.10.0
+
+Templates
+- Three complete journal templates: Humanities Classic (6 x 9 in, single column, picture cover with title band,
+  contents on the back cover), Contemporary Research (170 x 240 mm, typographic cover, shaded abstract) and
+  Two-column Research (A4, two-column text, contents on the front cover).
+- Choosing a template sets fonts, sizes, margins, headers, colours, cover and back cover; it can also fill in the
+  template's sample journal details, logo and cover picture ("Keep my journal details" changes the design only).
+- New Design screen with a preview made by the real export (covers, title page, contents, article pages).
+- Optional two-column body text; title-block alignment; abstract styles; heading colour now applies to articles.
+- New page sizes: 170 x 240 mm, 6 x 9 in and B5; stapled booklets of these sizes are centred on A3 with trim marks.
+
+Sign-in
+- User accounts for the computer: first sign-in as admin / admin, forced password change, one-time recovery code;
+  the admin adds, resets and removes users (File > Users).
+
+References
+- Journal reference style: APA 7 or MLA 9 (Design screen). References without an online record are formatted from
+  their own text and marked "Please check"; in-text citations in the other style are listed for correction.
+- MLA: full stop after the author names.
+
+Interface
+- Removed the top "ribbon" that repeated every button; removed the Window menu; one flat list of screens (Design,
+  Layout and Cover and print are no longer nested); Layout has three tabs instead of six; the approximate cover
+  preview was replaced by the Design screen's real preview; no doubled row numbers in the article list; the export
+  progress bar appears only while exporting; no duplicate "New book" button.
+- Cover tagline and back-cover text are edited on the Journal screen.
+
+Fixes
+- Export no longer crashes when a booklet print arrangement does not match the page size (and the log is written).
+- Changing an issue's volume or number renames its folder and refuses a number already in use.
+- The first-page citation line no longer prints over the running header.
+- The cover title colour setting is used; the dark reading band is drawn only over cover photographs.
+- Cover text that does not fit is reported instead of being cut silently.
+- Making PDFs no longer needs Qt.
+- Print notes report the colour mode actually produced; calibration sheets only for the papers in use.
+- Ubuntu package recommends OCRmyPDF and Tesseract; the Windows installer is built again.
+
 ## 0.9.10
 
 - Replaced the vertical workflow tabs with a left sidebar of horizontal-text buttons and a contextual top ribbon.

@@ -7,16 +7,18 @@ from pathlib import Path
 
 from PySide6.QtCore import QSettings, QStandardPaths, Qt
 from PySide6.QtGui import QAction
-from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QHBoxLayout, QLabel, QMainWindow,
+from PySide6.QtWidgets import (QApplication, QFileDialog, QHBoxLayout, QLabel, QMainWindow,
                                QMessageBox, QPlainTextEdit, QPushButton, QButtonGroup, QStackedWidget,
-                               QTabWidget, QToolBar, QToolButton, QVBoxLayout, QWidget, QDialog)
+                               QToolBar, QVBoxLayout, QWidget, QDialog)
 
 from .. import __version__
 from ..tools.libreoffice import LIBREOFFICE
 from .common import AppState, ClickOnlyComboBox, error, open_folder
 from .about import AboutDialog
+from .login import ChangePasswordDialog, UsersDialog, sign_in
 from .screens.books import BooksScreen
-from .screens.cover_template import CoverTemplateScreen
+from .screens.cover_print import CoverPrintScreen
+from .screens.design import DesignScreen
 from .screens.export import ExportScreen
 from .screens.issue import IssueScreen, NewIssueDialog
 from .screens.journal import JournalScreen
@@ -24,7 +26,6 @@ from .screens.layout import LayoutScreen
 from .screens.offprints import OffprintsScreen
 from .screens.past_issues import PastIssuesScreen
 from .screens.review import ReviewScreen
-from .screens.template import TemplateScreen
 
 APP_NAME = "Journal Issue Builder"
 
@@ -91,8 +92,10 @@ def default_journal_folder() -> Path:
 
 
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, accounts=None, user=None):
         super().__init__()
+        self.accounts = accounts
+        self.user = user
         app = QApplication.instance()
         if app is not None:
             app.setStyle("Fusion")
@@ -103,17 +106,6 @@ class MainWindow(QMainWindow):
         self.setWindowFlags(self.windowFlags() | Qt.WindowType.WindowMinimizeButtonHint |
                             Qt.WindowType.WindowMaximizeButtonHint | Qt.WindowType.WindowCloseButtonHint)
         self.state = AppState()
-
-        self.ribbon = QToolBar("Section actions")
-        self.ribbon.setObjectName("contextualRibbon")
-        self.ribbon.setMovable(False)
-        self.ribbon.setFloatable(False)
-        self.ribbon.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
-        self.ribbon_title = QLabel()
-        self.ribbon_title.setMinimumWidth(125)
-        self.ribbon.addWidget(self.ribbon_title)
-        self._ribbon_actions = []
-        self.addToolBar(self.ribbon)
 
         toolbar = QToolBar("Issue")
         toolbar.setMovable(False)
@@ -145,16 +137,18 @@ class MainWindow(QMainWindow):
         toolbar.addWidget(self.book_bar)
 
         self.tabs = QStackedWidget()
+        # One flat list of screens, in the order the work is done.
         self.screens = [
             ("Journal", JournalScreen(self.state)),
             ("Issue", IssueScreen(self.state)),
             ("Review", ReviewScreen(self.state)),
+            ("Design", DesignScreen(self.state)),
             ("Layout", LayoutScreen(self.state)),
-            ("Cover and template", CoverTemplateScreen(self.state)),
+            ("Cover and print", CoverPrintScreen(self.state)),
             ("Export", ExportScreen(self.state)),
             ("Offprints", OffprintsScreen(self.state)),
             ("Past issues", PastIssuesScreen(self.state, self.open_past_issue)),
-            ("Book Publishing", BooksScreen(self.settings, self.state)),
+            ("Books", BooksScreen(self.settings, self.state)),
         ]
         for title, screen in self.screens:
             self.tabs.addWidget(screen)
@@ -165,7 +159,6 @@ class MainWindow(QMainWindow):
         navigation_layout = QVBoxLayout(navigation_panel)
         navigation_layout.setContentsMargins(8, 10, 8, 10)
         navigation_layout.setSpacing(4)
-        navigation_layout.addWidget(QLabel("<b>Navigation</b>"))
         self.navigation_group = QButtonGroup(self)
         self.navigation_group.setExclusive(True)
         self.navigation_buttons = []
@@ -188,19 +181,15 @@ class MainWindow(QMainWindow):
         central_layout.addWidget(self.tabs, 1)
         self.setCentralWidget(central)
         self.statusBar().showMessage("Ready")
+        if self.user is not None:
+            self.statusBar().addPermanentWidget(QLabel(f"Signed in as {self.user.name}  "))
         self.statusBar().setSizeGripEnabled(True)
         self.build_menus()
         self.state.journal_changed.connect(self.refresh_issue_list)
         self.state.issue_changed.connect(self.refresh_issue_list)
         self.state.message.connect(lambda text: self.statusBar().showMessage(text, 8000))
-        self.state.issue_changed.connect(self._refresh_active_ribbon)
-        self.state.journal_changed.connect(self._refresh_active_ribbon)
-        self.state.data_changed.connect(self._refresh_active_ribbon)
 
         self.tabs.currentChanged.connect(self._tab_changed)
-        for _title, screen in self.screens:
-            for nested_tabs in screen.findChildren(QTabWidget):
-                nested_tabs.currentChanged.connect(self._refresh_active_ribbon)
         self._tab_changed(self.tabs.currentIndex())
         books_screen = self.screens[-1][1]
         books_screen.book_changed.connect(self._book_changed)
@@ -214,22 +203,17 @@ class MainWindow(QMainWindow):
             action.triggered.connect(slot)
             file_menu.addAction(action)
         file_menu.addSeparator()
+        password = QAction("Change my password…", self)
+        password.triggered.connect(self.change_password)
+        file_menu.addAction(password)
+        if self.user is None or self.user.is_admin:
+            users = QAction("Users…", self)
+            users.triggered.connect(self.manage_users)
+            file_menu.addAction(users)
+        file_menu.addSeparator()
         quit_action = QAction("Quit", self)
         quit_action.triggered.connect(self.close)
         file_menu.addAction(quit_action)
-        window_menu = self.menuBar().addMenu("&Window")
-        minimize = QAction("Minimize window", self)
-        minimize.setShortcut("Ctrl+Shift+I")
-        minimize.triggered.connect(self.showMinimized)
-        window_menu.addAction(minimize)
-        maximize = QAction("Maximize window", self)
-        maximize.setShortcut("Ctrl+Shift+M")
-        maximize.triggered.connect(self.showMaximized)
-        window_menu.addAction(maximize)
-        restore = QAction("Restore window size", self)
-        restore.setShortcut("Ctrl+Shift+N")
-        restore.triggered.connect(self.showNormal)
-        window_menu.addAction(restore)
         help_menu = self.menuBar().addMenu("&Help")
         check = QAction("System check…", self)
         check.triggered.connect(self.system_check)
@@ -285,40 +269,12 @@ class MainWindow(QMainWindow):
     def _book_changed(self, title: str) -> None:
         self.book_label.setText(title or "(no book selected)")
 
-    def showEvent(self, event) -> None:
-        super().showEvent(event)
-        self._refresh_active_ribbon()
-
     def _tab_changed(self, index: int) -> None:
         title = self.screens[index][0]
-        on_books = title == "Book Publishing"
+        on_books = title == "Books"
         self.issue_bar.setVisible(not on_books)
         self.book_bar.setVisible(on_books)
         self.navigation_buttons[index].setChecked(True)
-        self._refresh_active_ribbon()
-
-    def _refresh_active_ribbon(self, *_args) -> None:
-        index = self.tabs.currentIndex()
-        if index < 0:
-            return
-        title, screen = self.screens[index]
-        self.ribbon_title.setText(f"<b>{title}</b>")
-        for action in self._ribbon_actions:
-            widget = self.ribbon.widgetForAction(action)
-            self.ribbon.removeAction(action)
-            if widget is not None:
-                widget.deleteLater()
-        self._ribbon_actions.clear()
-        for source in screen.findChildren(QPushButton):
-            if not source.isVisible() or not source.text().strip():
-                continue
-            button = QToolButton(self.ribbon)
-            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
-            button.setText(source.text())
-            button.setToolTip(source.toolTip() or source.text())
-            button.setEnabled(source.isEnabled())
-            button.clicked.connect(lambda _checked=False, target=source: target.click())
-            self._ribbon_actions.append(self.ribbon.addWidget(button))
 
     def issue_chosen(self) -> None:
         path = self.issue_box.currentData()
@@ -368,6 +324,18 @@ class MainWindow(QMainWindow):
         self.settings.setValue("journal_folder", str(folder))
         self.tabs.setCurrentIndex(0)
 
+    def change_password(self) -> None:
+        if self.accounts is None or self.user is None:
+            error(self, "Change password", "Sign-in is not active in this window.")
+            return
+        ChangePasswordDialog(self.accounts, self.user.name, self).exec()
+
+    def manage_users(self) -> None:
+        if self.accounts is None:
+            error(self, "Users", "Sign-in is not active in this window.")
+            return
+        UsersDialog(self.accounts, self).exec()
+
     def system_check(self) -> None:
         import contextlib
         import io
@@ -388,7 +356,13 @@ class MainWindow(QMainWindow):
 def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
-    window = MainWindow()
+    app.setStyle("Fusion")
+    app.setStyleSheet(APP_STYLESHEET)
+    signed_in = sign_in()
+    if signed_in is None:
+        return 0
+    accounts, user = signed_in
+    window = MainWindow(accounts, user)
     window.show()
     window.start()
     return app.exec()

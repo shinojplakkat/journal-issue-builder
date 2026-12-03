@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from html import escape
-from pathlib import Path
 
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFontComboBox, QFormLayout, QGridLayout, QGroupBox,
                                QHBoxLayout, QLabel, QPushButton, QScrollArea, QTabWidget, QTextBrowser,
                                QTextEdit, QVBoxLayout, QWidget)
 
+from ...settings.defaults import PAGE_SIZE_CHOICES
 from ...settings.models import ANY, LEFT, RIGHT, LayoutSettings
 from ...settings.designs import palette
 from ...settings.script_fonts import SUPPORTED_SCRIPTS, import_user_font
@@ -77,8 +77,7 @@ class LayoutScreen(QWidget):
         super().__init__()
         self.state = state
         self._dirty = False
-        self.page_size = combo([("A3", "A3 (297 × 420 mm)"), ("A4", "A4 (210 × 297 mm)"),
-                                ("A5", "A5 (148 × 210 mm)")])
+        self.page_size = combo(PAGE_SIZE_CHOICES)
         self.print_arrangement = combo([
             ("binding", "Use binding choice from Cover and print"),
             ("booklet_a4", "A5 booklet: two pages per A4 sheet"),
@@ -247,11 +246,9 @@ class LayoutScreen(QWidget):
             return scroll
 
         tabs = QTabWidget()
-        tabs.addTab(scroll_tab(page), "Page setup")
-        tabs.addTab(scroll_tab(typography), "Issue-wide fonts")
-        tabs.addTab(scroll_tab(sizes), "Type sizes")
-        tabs.addTab(scroll_tab(margins), "Margins")
-        tabs.addTab(scroll_tab(headers), "Headers")
+        tabs.setDocumentMode(True)
+        tabs.addTab(scroll_tab(page, typography, sizes), "Page and fonts")
+        tabs.addTab(scroll_tab(margins, headers), "Margins and headers")
         tabs.addTab(scroll_tab(parts, page_preview_group), "Page parts")
         bottom = QHBoxLayout()
         bottom.addWidget(self.dirty)

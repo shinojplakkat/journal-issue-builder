@@ -324,7 +324,6 @@ def _chapter_page_labels(matter_pages: int, chapters, insert_blanks: bool) -> di
     """Return the Arabic first-page number for each chapter after front matter."""
     physical_pages = matter_pages
     body_pages = 0
-    has_chapter_started = False
     labels = {}
     for chapter, _path, count in chapters:
         if insert_blanks and physical_pages % 2 == 1:
@@ -332,7 +331,6 @@ def _chapter_page_labels(matter_pages: int, chapters, insert_blanks: bool) -> di
         labels[chapter.id] = str(body_pages + 1)
         physical_pages += count
         body_pages += count
-        has_chapter_started = True
     return labels
 
 
@@ -462,7 +460,6 @@ def export_book(folder: BookFolder, progress=None) -> Path:
         blank.add_blank_page(page_size=(points_mm(width_mm), points_mm(height_mm)))
         blank.save(blank_path)
     body_page_number = 0
-    has_chapter_started = False
     for chapter, chapter_path, chapter_count in chapter_pdfs:
         if book.insert_blank_pages and pages_so_far % 2 == 1:
             parts.append(blank_path)
@@ -476,7 +473,6 @@ def export_book(folder: BookFolder, progress=None) -> Path:
             headers.append(chapter.title if physical_page % 2 == 1 else book.title)
             numbers.append(str(body_page_number) if book.show_page_numbers else "")
         pages_so_far += chapter_count
-        has_chapter_started = True
     safe_title = re.sub(r"[^\w.-]+", "_", book.title).strip("_") or "book"
     target = folder.output / f"{safe_title}.pdf"
     target.parent.mkdir(parents=True, exist_ok=True)

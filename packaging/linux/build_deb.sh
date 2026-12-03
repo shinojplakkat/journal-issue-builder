@@ -60,7 +60,7 @@ Architecture: amd64
 Installed-Size: ${SIZE_KB}
 Maintainer: Journal Issue Builder <noreply@example.org>
 Depends: libxcb-cursor0, libxkbcommon-x11-0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-randr0, libxcb-render-util0, libxcb-shape0, libxcb-xinerama0, libxcb-xkb1, libegl1, libgl1, libfontconfig1, libdbus-1-3
-Recommends: libreoffice-writer, fonts-noto-core, ghostscript
+Recommends: libreoffice-writer, fonts-noto-core, ghostscript, ocrmypdf, tesseract-ocr, tesseract-ocr-mal
 Description: Assemble journal issues from Word, ODT and PDF articles
  Offline program that turns submitted articles into a finished journal
  issue: electronic PDF with bookmarks, print files for stapled or glued

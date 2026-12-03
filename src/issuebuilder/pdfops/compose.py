@@ -6,7 +6,6 @@ import io
 from dataclasses import dataclass
 from pathlib import Path
 
-import pikepdf
 from pikepdf import Pdf, Rectangle
 
 
