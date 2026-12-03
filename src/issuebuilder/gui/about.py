@@ -6,6 +6,8 @@ from .. import __version__
 
 
 RELEASES = [
+    ("0.11.0", "Submissions, peer review, indexing files, backups, Malayalam headers",
+     "Submission register with double-blind peer review, plagiarism and proof records and letters; Zenodo, DOAJ, CSV, RIS, BibTeX and JATS files with each export; automatic backups to a folder and a pen drive (50 kept); activity log for the admin; earlier versions of article details; Malayalam running headers and analyser rules; alt text, PDF language and PDF/A fallbacks; wide and landscape tables; statistics, author list and volume author index; fill details from DOI or ORCID."),
     ("0.10.0", "Complete journal templates, sign-in, APA/MLA references, cleaner screens",
      "Three complete templates (Humanities Classic, Contemporary Research, Two-column Research) with sample details, designed covers and a preview made by the real export; optional two-column text; 170 x 240 mm, 6 x 9 in and B5 page sizes; user sign-in with admin and recovery code; APA 7 or MLA 9 reference lists; simpler screens; Windows installer again; eleven bug fixes."),
     ("0.9.10", "Sidebar and contextual ribbon navigation",

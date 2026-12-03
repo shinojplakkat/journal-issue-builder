@@ -33,8 +33,8 @@ def test_window_and_screens(qapp, tmp_path, monkeypatch):
     qapp.processEvents()
     titles = [title for title, _screen in window.screens]
     assert [button.text() for button in window.navigation_buttons] == titles
-    assert titles == ["Journal", "Issue", "Review", "Design", "Layout", "Cover and print", "Export",
-                      "Offprints", "Past issues", "Books"]
+    assert titles == ["Journal", "Submissions", "Issue", "Review", "Design", "Layout", "Cover and print", "Export",
+                      "Offprints", "Past issues", "Statistics", "Books"]
     assert window.navigation_buttons[0].isChecked()
     assert window.tabs.count() == len(window.screens)
     assert not hasattr(window, "ribbon"), "the duplicate-button ribbon was removed"
@@ -75,18 +75,18 @@ def test_window_and_screens(qapp, tmp_path, monkeypatch):
         assert not pixmap.isNull()
         pixmap.save(str(shots / f"tab_{index}.png"), "PNG")
 
-    journal_screen = window.screens[0][1]
+    journal_screen = window._screen("Journal")
     journal_screen.fields["title"].setText("My Test Journal")
     journal_screen.save()
     assert window.state.journal.load_journal().title == "My Test Journal"
 
-    review = window.screens[2][1]
+    review = window._screen("Review")
     review.load()
     assert review.table.rowCount() == 2
     review.label_changed(1, "heading1")
     assert issue.load_article("a01").blocks[1].label == "heading1"
 
-    design = window.screens[3][1]
+    design = window._screen("Design")
     design.load()
     design.radios["contemporary"].setChecked(True)
     design.keep_details.setChecked(False)
@@ -102,7 +102,7 @@ def test_window_and_screens(qapp, tmp_path, monkeypatch):
     design.save()
     assert issue.load().layout.columns == 2
 
-    layout_screen = window.screens[4][1]
+    layout_screen = window._screen("Layout")
     layout_screen.load()
     layout_screen.sizes["abstract_pt"].setValue(15)
     layout_screen.sizes["footnote_pt"].setValue(5)
@@ -119,19 +119,62 @@ def test_window_and_screens(qapp, tmp_path, monkeypatch):
     layout_screen.map_script_font()
     assert issue.load().layout.script_fonts["Malayalam"] == "Manjari"
 
-    cover = window.screens[5][1]
+    cover = window._screen("Cover and print")
     cover.load()
     cover.calculate()
     assert "Spine" in cover.result.text()
 
-    export = window.screens[6][1]
+    export = window._screen("Export")
     findings = export.run_checks()
     assert isinstance(findings, list)
 
-    dialog = ArticleDialog(window, issue.load_article("a01"))
+    dialog = ArticleDialog(window, issue.load_article("a01"), issue, window.state.journal)
     dialog.title.setPlainText("Changed title")
+    dialog.landscape.setChecked(True)
     issue.save_article(dialog.apply())
     assert issue.load_article("a01").title == "Changed title"
+    assert issue.load_article("a01").landscape_tables
+    from issuebuilder.safety import article_versions, read_log
+    assert article_versions(issue.article_file("a01")), "the earlier version was kept"
+
+    # Submissions: register, reviewer, review, report, details.
+    from issuebuilder.editorial import Editorial
+    subs = window._screen("Submissions")
+    subs.load()
+    editorial = Editorial(window.state.journal)
+    sub = editorial.add_submission(subs.register, None, title="A submitted paper", authors="Priya Nair")
+    reviewer = editorial.add_reviewer(subs.register, "Dr. Reviewer", expertise="Kathakali")
+    editorial.send_for_review(sub, reviewer, days=-1)            # already overdue
+    subs.save_register()
+    subs.load()
+    assert subs.table.rowCount() == 1 and "overdue" in subs.table.item(0, 5).text()
+    subs.table.selectRow(0)
+    assert subs.current is not None and subs.current.number == sub.number
+    subs.status.setCurrentIndex(subs.status.findData("Accepted"))
+    assert subs.decision_date.text(), "the decision date is filled in"
+    subs.save_details()
+    assert editorial.load().submissions[0].status == "Accepted"
+    subs.filter.setCurrentIndex(subs.filter.findData("all"))
+    subs.table.selectRow(0)
+    for index in range(subs.tabs.count()):
+        subs.tabs.setCurrentIndex(index)
+        qapp.processEvents()
+
+    stats = window._screen("Statistics")
+    stats.refresh()
+    assert stats.figures.rowCount() > 5
+    assert stats.authors.rowCount() >= 1
+
+    from issuebuilder.gui.safety_dialogs import ActivityLogDialog, BackupSettingsDialog, RestoreDialog
+    monkeypatch.setenv("ISSUEBUILDER_ACCOUNTS", str(tmp_path / "cfg" / "accounts.json"))
+    settings_dialog = BackupSettingsDialog(window, window.state.journal)
+    settings_dialog.pen.setText(str(tmp_path / "pen"))          # not plugged in
+    settings_dialog.accept()
+    assert window.backup_now(quiet=True)
+    assert RestoreDialog(window, window.state.journal).listing.count() == 1
+    log = ActivityLogDialog(window, window.state.journal)
+    assert log.table.rowCount() >= 3
+    assert any(e["action"] == "Submission status" for e in read_log(window.state.journal))
 
     window.close()
 

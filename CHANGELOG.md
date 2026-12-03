@@ -1,5 +1,57 @@
 # Changelog
 
+## 0.11.0
+
+Submissions and double-blind peer review
+- New Submissions screen: manuscript register (numbers MS-YYYY-NNN), received and revised versions, status and
+  decision dates, English or Malayalam articles.
+- Reviewer list; send a manuscript to a reviewer with a due date; overdue reviews shown in red; record each report
+  (recommendation, comments, report file). No reviewer logins: the office sends the files.
+- Blind copy for reviewers: author, affiliation, ORCID and e-mail lines removed, author names replaced by "[Author]",
+  document properties cleared.
+- Plagiarism-check record (tool, date, similarity, report) and author-proof record (sent, returned, corrections).
+- Letters on the journal letterhead as Word and PDF: acknowledgement, request to review, revision request,
+  acceptance, decision (not accepted), proof letter and certificate of publication (Malayalam names print correctly).
+- "Add to current issue" imports the accepted manuscript with its received and accepted dates.
+
+Publishing and indexing files (offline, made with each export)
+- Zenodo upload set per article (PDF + metadata.json + instructions) for DOIs through Zenodo; type the DOI back in the
+  article details.
+- DOAJ article XML, article list (CSV), RIS and BibTeX citations, JATS XML per article.
+- Article page numbers are kept in the article files after export.
+
+Safety
+- Automatic backups (zip of the journal folder) when the program closes and before every export, into the backup
+  folder and a pen-drive folder; the newest 50 copies are kept. When the pen drive is not plugged in the backup is
+  kept in the folder and copied to the pen drive next time. File > Back up now, Backup settings, Restore a backup
+  (into a new folder; the open journal is never overwritten).
+- Activity log (who did what, when), File > Activity log, for the admin only.
+- Earlier versions of article details: every save keeps the previous version (30 kept); restore from the article
+  details window.
+
+Malayalam and English articles
+- Running headers and first-page citation lines in Malayalam are typeset by LibreOffice (previously left out).
+- The analyser recognises Malayalam abstract, keywords and references headings, Malayalam author names and
+  institutions.
+- The bundled Manjari font is installed for the user automatically when missing.
+- File names keep Malayalam letters intact.
+
+Accessibility and archiving
+- Picture descriptions (alt text) in the article details; written into the article; a check lists pictures without one.
+- PDFs carry the document language (English or Malayalam) and show the title in the window bar.
+- PDF/A: works without Ghostscript's PDFA_def.ps or a system sRGB profile (built-in fallbacks); PDF/A copies of the
+  article PDFs too.
+
+Difficult articles
+- Tables with many columns are set in smaller type; optionally very wide tables go on turned (landscape) pages.
+
+Statistics and authors
+- New Statistics screen: issues, articles, pages, languages, submissions, acceptance rate, days to decision and to
+  publication, review turnaround, overdue reviews; saved as CSV.
+- Author list from all published issues (ORCID-aware), saved as CSV; volume author index as a Word file.
+- Article details: fill empty details from a DOI (Crossref or DataCite/Zenodo) and an author from the ORCID record
+  when online; add an earlier author with their saved details.
+
 ## 0.10.0
 
 Templates

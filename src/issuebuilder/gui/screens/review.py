@@ -355,9 +355,13 @@ class ReviewScreen(QWidget):
     def edit_article_details(self) -> None:
         if self.article is None or self.state.issue is None:
             return
-        dialog = ArticleDialog(self, self.article)
+        dialog = ArticleDialog(self, self.article, self.state.issue, self.state.journal)
         if dialog.exec():
             self.state.issue.save_article(dialog.apply())
+            self.state.log("Edited article details", self.article.title[:80])
+            self.state.data_changed.emit()
+        elif dialog.restored:
+            self.state.log("Restored an earlier version", self.article.title[:80])
             self.state.data_changed.emit()
 
     def fill_table(self) -> None:

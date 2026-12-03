@@ -23,7 +23,7 @@ class ExportScreen(QWidget):
 
         outputs = QGroupBox("Outputs")
         outputs.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
-        outputs.setMaximumHeight(150)
+        outputs.setMaximumHeight(185)
         out_layout = QGridLayout(outputs)
         out_layout.setContentsMargins(10, 6, 10, 6)
         out_layout.setHorizontalSpacing(18)
@@ -37,6 +37,8 @@ class ExportScreen(QWidget):
             ("print_interior", "Print interior", "Create the print interior PDF."),
             ("print_cover", "Print cover", "Create the print cover PDF."),
             ("proof_watermark", "PROOF watermark", "For author proofs; switch off for final export."),
+            ("publishing_files", "Publishing and indexing files",
+             "Zenodo upload sets (for DOIs), DOAJ XML, article list (CSV), RIS and BibTeX citations, JATS XML."),
         ]
         for index, (key, label, tooltip) in enumerate(output_choices):
             box = QCheckBox(label)
@@ -54,7 +56,7 @@ class ExportScreen(QWidget):
         limits.addWidget(QLabel("Minimum print image resolution (dpi)"))
         limits.addWidget(self.image_dpi)
         limits.addStretch()
-        out_layout.addLayout(limits, 2, 0, 1, 4)
+        out_layout.addLayout(limits, 3, 0, 1, 4)
         self.abstract_limit.valueChanged.connect(self.save_options)
         self.image_dpi.valueChanged.connect(self.save_options)
 
@@ -200,7 +202,25 @@ class ExportScreen(QWidget):
         self.progress.setVisible(True)
         self.progress.setRange(0, 0)  # busy indicator
         self.log.clear()
-        self.worker = Worker(lambda progress: run_export(journal, issue, progress, force=force), self)
+        user = self.state.user_name
+
+        def job(progress):
+            from ...safety import BackupSettings, make_backup
+
+            notes = []
+            settings = BackupSettings.load()
+            if settings.before_export:
+                progress("Backing up the journal")
+                try:
+                    _zip, notes = make_backup(journal, "before-export", settings, user)
+                except Exception as problem:   # a failed backup must not stop the export
+                    notes = [f"The backup before export failed: {problem}"]
+            result = run_export(journal, issue, progress, force=force)
+            result.notes = notes + result.notes
+            return result
+
+        self.state.log("Export", issue.load().label)
+        self.worker = Worker(job, self)
         self.worker.progress.connect(self.step.setText)
         self.worker.finished_ok.connect(self.done)
         self.worker.failed.connect(self.failed)

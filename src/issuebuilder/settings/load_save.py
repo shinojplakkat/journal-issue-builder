@@ -40,9 +40,10 @@ def write_json(path: Path, data: dict) -> None:
 
 def safe_name(text: str, limit: int = 40) -> str:
     """Make text safe for a file name on Windows and Linux."""
-    text = re.sub(r"[^\w\- ]+", "", text, flags=re.UNICODE).strip()
+    # Keep Malayalam vowel signs and joiners, which \w does not cover.
+    text = re.sub(r"[^\w\u0D00-\u0D7F\u200C\u200D\- ]+", "", text, flags=re.UNICODE).strip()
     text = re.sub(r"\s+", "_", text)
-    return text[:limit] or "untitled"
+    return text[:limit].rstrip("_\u0D4D\u200C\u200D") or "untitled"
 
 
 def unique_name(base: str, used: set[str], suffix: str) -> str:

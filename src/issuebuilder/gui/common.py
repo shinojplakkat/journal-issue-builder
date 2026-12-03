@@ -26,9 +26,18 @@ class AppState(QObject):
         super().__init__()
         self.journal: JournalFolder | None = None
         self.issue: IssueFolder | None = None
+        self.user_name: str = ""
+        self.is_admin: bool = True
+
+    def log(self, action: str, detail: str = "") -> None:
+        """One line in the journal's activity log (admin can read it)."""
+        from ..safety import log
+
+        log(self.journal, self.user_name, action, detail)
 
     def open_journal(self, folder: Path) -> None:
         self.journal = JournalFolder.create(folder)
+        self.log("Opened journal", str(folder))
         issues = self.journal.list_issues()
         self.issue = issues[-1] if issues else None
         self.journal_changed.emit()

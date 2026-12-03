@@ -26,6 +26,8 @@ from .screens.layout import LayoutScreen
 from .screens.offprints import OffprintsScreen
 from .screens.past_issues import PastIssuesScreen
 from .screens.review import ReviewScreen
+from .screens.statistics import StatisticsScreen
+from .screens.submissions import SubmissionsScreen
 
 APP_NAME = "Journal Issue Builder"
 
@@ -106,6 +108,10 @@ class MainWindow(QMainWindow):
         self.setWindowFlags(self.windowFlags() | Qt.WindowType.WindowMinimizeButtonHint |
                             Qt.WindowType.WindowMaximizeButtonHint | Qt.WindowType.WindowCloseButtonHint)
         self.state = AppState()
+        if user is not None:
+            self.state.user_name = user.name
+            self.state.is_admin = user.is_admin
+        self._backed_up_on_close = False
 
         toolbar = QToolBar("Issue")
         toolbar.setMovable(False)
@@ -140,6 +146,7 @@ class MainWindow(QMainWindow):
         # One flat list of screens, in the order the work is done.
         self.screens = [
             ("Journal", JournalScreen(self.state)),
+            ("Submissions", SubmissionsScreen(self.state)),
             ("Issue", IssueScreen(self.state)),
             ("Review", ReviewScreen(self.state)),
             ("Design", DesignScreen(self.state)),
@@ -148,6 +155,7 @@ class MainWindow(QMainWindow):
             ("Export", ExportScreen(self.state)),
             ("Offprints", OffprintsScreen(self.state)),
             ("Past issues", PastIssuesScreen(self.state, self.open_past_issue)),
+            ("Statistics", StatisticsScreen(self.state)),
             ("Books", BooksScreen(self.settings, self.state)),
         ]
         for title, screen in self.screens:
@@ -203,6 +211,12 @@ class MainWindow(QMainWindow):
             action.triggered.connect(slot)
             file_menu.addAction(action)
         file_menu.addSeparator()
+        for text, slot in (("Back up now", self.backup_now), ("Backup settings…", self.backup_settings),
+                           ("Restore a backup…", self.restore_backup)):
+            action = QAction(text, self)
+            action.triggered.connect(slot)
+            file_menu.addAction(action)
+        file_menu.addSeparator()
         password = QAction("Change my password…", self)
         password.triggered.connect(self.change_password)
         file_menu.addAction(password)
@@ -210,6 +224,9 @@ class MainWindow(QMainWindow):
             users = QAction("Users…", self)
             users.triggered.connect(self.manage_users)
             file_menu.addAction(users)
+            activity = QAction("Activity log…", self)
+            activity.triggered.connect(self.activity_log)
+            file_menu.addAction(activity)
         file_menu.addSeparator()
         quit_action = QAction("Quit", self)
         quit_action.triggered.connect(self.close)
@@ -246,6 +263,8 @@ class MainWindow(QMainWindow):
             error(self, "Journal folder", f"Could not open {folder}:\\n{problem}")
             return
         self.settings.setValue("journal_folder", str(folder))
+        if self.user is not None:
+            self.state.log("Signed in")
         if first_run and not self.state.journal.list_issues():
             from datetime import date
             issue = self.state.journal.create_issue(1, 1, "January", date.today().year + 1)
@@ -285,7 +304,10 @@ class MainWindow(QMainWindow):
 
     def open_past_issue(self, issue) -> None:
         self.state.open_issue(issue)
-        self.tabs.setCurrentIndex(self.tabs.indexOf(self.screens[1][1]))
+        self.tabs.setCurrentIndex(self.tabs.indexOf(self._screen("Issue")))
+
+    def _screen(self, title: str):
+        return next(screen for name, screen in self.screens if name == title)
 
     def new_issue(self) -> None:
         journal = self.state.journal
@@ -304,7 +326,8 @@ class MainWindow(QMainWindow):
                 error(self, "New issue", str(problem))
                 return
             self.state.open_issue(issue)
-            self.tabs.setCurrentIndex(self.tabs.indexOf(self.screens[1][1]))
+            self.state.log("New issue", issue.load().label)
+            self.tabs.setCurrentIndex(self.tabs.indexOf(self._screen("Issue")))
 
     def new_journal(self) -> None:
         folder = QFileDialog.getExistingDirectory(self, "Choose an empty folder for the new journal")
@@ -336,6 +359,65 @@ class MainWindow(QMainWindow):
             return
         UsersDialog(self.accounts, self).exec()
 
+    # ------------------------------------------------------------------ backups and log
+
+    def backup_now(self, reason: str = "manual", quiet: bool = False) -> bool:
+        from ..safety import BackupSettings, make_backup
+
+        if self.state.journal is None:
+            return False
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            target, notes = make_backup(self.state.journal, reason, BackupSettings.load(), self.state.user_name)
+        except Exception as problem:
+            QApplication.restoreOverrideCursor()
+            error(self, "Backup", f"The backup could not be made: {problem}")
+            return False
+        QApplication.restoreOverrideCursor()
+        if not quiet:
+            QMessageBox.information(self, "Backup", "\n\n".join([f"Saved {target}"] + notes))
+        elif any("not plugged in" in n for n in notes):
+            QMessageBox.information(self, "Backup", notes[-1])
+        else:
+            self.statusBar().showMessage(f"Backup saved: {target.name}", 8000)
+        return True
+
+    def backup_settings(self) -> None:
+        if self.state.journal is None:
+            return
+        from .safety_dialogs import BackupSettingsDialog
+
+        if BackupSettingsDialog(self, self.state.journal).exec():
+            self.state.log("Backup settings changed")
+
+    def restore_backup(self) -> None:
+        if self.state.journal is None:
+            return
+        from .safety_dialogs import RestoreDialog
+
+        dialog = RestoreDialog(self, self.state.journal)
+        if dialog.exec() and dialog.restored is not None:
+            self.state.log("Restored a backup", f"into {dialog.restored}")
+            self.switch_journal(dialog.restored)
+            self.state.log("Opened restored journal", str(dialog.restored))
+
+    def activity_log(self) -> None:
+        if self.state.journal is None or (self.user is not None and not self.user.is_admin):
+            return
+        from .safety_dialogs import ActivityLogDialog
+
+        ActivityLogDialog(self, self.state.journal).exec()
+
+    def closeEvent(self, event) -> None:
+        from ..safety import BackupSettings
+
+        if not self._backed_up_on_close and self.state.journal is not None:
+            self._backed_up_on_close = True
+            self.state.log("Signed out" if self.user is not None else "Closed the program")
+            if BackupSettings.load().on_close:
+                self.backup_now("on-close", quiet=True)
+        super().closeEvent(event)
+
     def system_check(self) -> None:
         import contextlib
         import io
@@ -358,6 +440,12 @@ def main() -> int:
     app.setApplicationName(APP_NAME)
     app.setStyle("Fusion")
     app.setStyleSheet(APP_STYLESHEET)
+    try:   # bundled Malayalam font for LibreOffice, installed for this user if missing
+        from ..settings.script_fonts import ensure_bundled_fonts
+
+        ensure_bundled_fonts()
+    except Exception:
+        pass
     signed_in = sign_in()
     if signed_in is None:
         return 0

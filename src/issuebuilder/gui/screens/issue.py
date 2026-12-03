@@ -45,9 +45,12 @@ class NewIssueDialog(QDialog):
 class ArticleDialog(QDialog):
     """Every detail of one article (blueprint M2, M4b)."""
 
-    def __init__(self, parent, article: Article):
+    def __init__(self, parent, article: Article, issue=None, journal=None):
         super().__init__(parent)
         self.article = article
+        self.issue_folder = issue
+        self.journal_folder = journal
+        self.restored = False
         self.setWindowTitle(f"Article {article.id}: details")
         from PySide6.QtCore import QSettings
         self._settings = QSettings("JournalIssueBuilder", "JournalIssueBuilder")
@@ -89,8 +92,14 @@ class ArticleDialog(QDialog):
         self.authors.setDropIndicatorShown(True)
         self.authors.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
         self.authors.itemChanged.connect(self._update_orcid_marks)
+        from_orcid = QPushButton("Fill from ORCID")
+        from_orcid.setToolTip("Online: fill the selected author's name, affiliation and e-mail from the ORCID iD.")
+        from_orcid.clicked.connect(self.fill_from_orcid)
+        known = QPushButton("Earlier author…")
+        known.setToolTip("Add an author who has published in this journal before, with their saved details.")
+        known.clicked.connect(self.add_known_author)
         row = QHBoxLayout()
-        for b in (add, remove, up, down):
+        for b in (add, known, remove, up, down, from_orcid):
             row.addWidget(b)
         row.addStretch()
         box = QVBoxLayout()
@@ -113,8 +122,14 @@ class ArticleDialog(QDialog):
             dates_row.addWidget(field)
         form.addRow("Dates", dates_row)
         self.doi = QLineEdit(article.doi)
-        self.doi.setPlaceholderText("Optional, e.g. 10.12345/abcd.2027.001 (without https://doi.org/)")
-        form.addRow("DOI", self.doi)
+        self.doi.setPlaceholderText("Optional, e.g. 10.5281/zenodo.1234567 (without https://doi.org/)")
+        from_doi = QPushButton("Fill from DOI")
+        from_doi.setToolTip("Online: fill empty details (title, authors, abstract, keywords) from the DOI record.")
+        from_doi.clicked.connect(self.fill_from_doi)
+        doi_row = QHBoxLayout()
+        doi_row.addWidget(self.doi, 1)
+        doi_row.addWidget(from_doi)
+        form.addRow("DOI", doi_row)
 
         modes = [(MODE_JOURNAL, "Journal style (restyled in the journal template)"),
                  (MODE_ORIGINAL, "Author's style (unless issue-wide typography is enabled)")]
@@ -138,7 +153,23 @@ class ArticleDialog(QDialog):
             form.addRow("PDF preparation", note(stage))
         form.addRow("Starts on", self.starts_on)
         form.addRow("", self.stamp)
+        self.landscape = QCheckBox("Put very wide tables (7 or more columns) on turned (landscape) pages")
+        self.landscape.setChecked(article.landscape_tables)
+        form.addRow("", self.landscape)
         form.addRow("Review status", self.status)
+        extra = QHBoxLayout()
+        self.alt_texts = list(article.alt_texts)
+        if article.source_kind == "word" and "images" in article.flags and issue is not None:
+            pictures = QPushButton("Picture descriptions (alt text)…")
+            pictures.clicked.connect(self.edit_pictures)
+            extra.addWidget(pictures)
+        if issue is not None:
+            history = QPushButton("Earlier versions…")
+            history.setToolTip("Undo changes: go back to an earlier saved version of these details.")
+            history.clicked.connect(self.show_history)
+            extra.addWidget(history)
+        extra.addStretch()
+        form.addRow("", extra)
         content = QWidget()
         form_layout = QVBoxLayout(content)
         form_layout.setContentsMargins(2, 2, 8, 2)
@@ -242,6 +273,8 @@ class ArticleDialog(QDialog):
         a.mode = self.mode.currentData()
         a.starts_on = self.starts_on.currentData()
         a.stamp_numbers = self.stamp.isChecked()
+        a.landscape_tables = self.landscape.isChecked()
+        a.alt_texts = self.alt_texts
         a.review_status = self.status.currentData()
         for author in a.authors:
             if author.orcid.strip() and not orcid_valid(author.orcid):
@@ -255,6 +288,156 @@ class ArticleDialog(QDialog):
             QMessageBox.warning(self, "Check the details", str(exc))
             return
         super().accept()
+
+    # ------------------------------------------------------------------ helpers (v0.11)
+
+    def fill_from_doi(self) -> None:
+        from PySide6.QtWidgets import QApplication
+
+        from ...lookup import LookupError, from_doi
+
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            found = from_doi(self.doi.text())
+        except LookupError as problem:
+            QApplication.restoreOverrideCursor()
+            QMessageBox.information(self, "Fill from DOI", str(problem))
+            return
+        QApplication.restoreOverrideCursor()
+        replace = False
+        if self.title.toPlainText().strip() or self.read_authors() or self.abstract.toPlainText().strip():
+            answer = QMessageBox.question(
+                self, "Fill from DOI",
+                f"Found: {found['title']}\n\nReplace the details already typed? (No = fill only empty fields)",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel)
+            if answer == QMessageBox.StandardButton.Cancel:
+                return
+            replace = answer == QMessageBox.StandardButton.Yes
+        if found["title"] and (replace or not self.title.toPlainText().strip()):
+            self.title.setPlainText(found["title"])
+        if found["subtitle"] and (replace or not self.subtitle.text().strip()):
+            self.subtitle.setText(found["subtitle"])
+        if found["abstract"] and (replace or not self.abstract.toPlainText().strip()):
+            self.abstract.setPlainText(found["abstract"])
+        if found["keywords"] and (replace or not self.keywords.toPlainText().strip()):
+            self.keywords.setPlainText("; ".join(found["keywords"]))
+        if found["authors"] and (replace or not self.read_authors()):
+            self.authors.setRowCount(0)
+            for person in found["authors"]:
+                self.add_author(Author(person["name"], person["orcid"], person["affiliation"]))
+        if found["published"] and (replace or not self.dates["published"].text().strip()):
+            self.dates["published"].setText(found["published"])
+        self.doi.setText(found["doi"])
+
+    def fill_from_orcid(self) -> None:
+        from PySide6.QtWidgets import QApplication
+
+        from ...lookup import LookupError, from_orcid
+
+        row = self.authors.currentRow()
+        item = self.authors.item(row, 1) if row >= 0 else None
+        if item is None or not item.text().strip():
+            QMessageBox.information(self, "Fill from ORCID", "Type the ORCID iD in the author's row and select it.")
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            person = from_orcid(item.text())
+        except LookupError as problem:
+            QApplication.restoreOverrideCursor()
+            QMessageBox.information(self, "Fill from ORCID", str(problem))
+            return
+        QApplication.restoreOverrideCursor()
+        for col, key in ((0, "name"), (1, "orcid"), (2, "affiliation"), (3, "email")):
+            cell = self.authors.item(row, col)
+            if person.get(key) and (cell is None or not cell.text().strip() or key == "orcid"):
+                self.authors.setItem(row, col, QTableWidgetItem(person[key]))
+
+    def add_known_author(self) -> None:
+        if self.journal_folder is None:
+            return
+        from PySide6.QtWidgets import QInputDialog
+
+        from ...statistics import author_database
+
+        people = author_database(self.journal_folder)
+        if not people:
+            QMessageBox.information(self, "Earlier author", "No authors have been saved in this journal yet.")
+            return
+        labels = [f"{p.name} — {p.affiliation}" if p.affiliation else p.name for p in people]
+        choice, ok = QInputDialog.getItem(self, "Earlier author", "Author (type to search):", labels, 0, True)
+        if ok and choice in labels:
+            p = people[labels.index(choice)]
+            self.add_author(Author(p.name, p.orcid, p.affiliation, p.email))
+
+    def edit_pictures(self) -> None:
+        from ...builder.word_layout import read_image_descriptions
+
+        found = read_image_descriptions(self.issue_folder.path / self.article.source_file)
+        if not found:
+            QMessageBox.information(self, "Pictures", "No pictures were found in the Word file.")
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Picture descriptions (alt text)")
+        dialog.resize(640, 420)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(note("Describe each picture in a sentence for readers who use a screen reader. "
+                              "Pictures are numbered in the order they appear in the article."))
+        table = QTableWidget(len(found), 1)
+        table.setHorizontalHeaderLabels(["Description"])
+        table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        table.setVerticalHeaderLabels([f"Picture {i + 1}" for i in range(len(found))])
+        for i, text in enumerate(found):
+            value = self.alt_texts[i] if i < len(self.alt_texts) and self.alt_texts[i] else text
+            table.setItem(i, 0, QTableWidgetItem(value))
+        layout.addWidget(table)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        if dialog.exec():
+            self.alt_texts = [table.item(i, 0).text().strip() if table.item(i, 0) else "" for i in range(len(found))]
+
+    def show_history(self) -> None:
+        from datetime import datetime
+
+        from PySide6.QtWidgets import QListWidget, QListWidgetItem
+
+        from ...safety import article_versions, restore_version
+        from ...settings.load_save import read_json
+
+        path = self.issue_folder.article_file(self.article.id)
+        versions = article_versions(path)
+        if not versions:
+            QMessageBox.information(self, "Earlier versions", "There are no earlier versions of this article yet.")
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Earlier versions")
+        dialog.resize(560, 380)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(note("Each time the details are saved, the version before is kept (the last 30). "
+                              "Choose one and press Restore; the current version is kept too."))
+        listing = QListWidget()
+        for version in versions:
+            try:
+                when = datetime.strptime(version.stem[:17], "%Y-%m-%d_%H%M%S").strftime("%d %b %Y, %H:%M:%S")
+                title = read_json(version).get("title", "")
+            except (ValueError, OSError):
+                when, title = version.stem, ""
+            item = QListWidgetItem(f"{when}   {title[:60]}")
+            item.setData(Qt.ItemDataRole.UserRole, str(version))
+            listing.addItem(item)
+        layout.addWidget(listing)
+        buttons = QDialogButtonBox()
+        restore = buttons.addButton("Restore", QDialogButtonBox.ButtonRole.AcceptRole)
+        buttons.addButton(QDialogButtonBox.StandardButton.Close)
+        restore.clicked.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        if dialog.exec() and listing.currentItem() is not None:
+            restore_version(path, Path(listing.currentItem().data(Qt.ItemDataRole.UserRole)))
+            self.restored = True
+            QMessageBox.information(self, "Earlier versions", "The earlier version was restored.")
+            self.reject()
 
     def _update_orcid_marks(self, *_args) -> None:
         from ...analyzer.orcid import is_valid as orcid_valid
@@ -536,9 +719,14 @@ class IssueScreen(QWidget):
         article = self.selected()
         if article is None:
             return
-        dialog = ArticleDialog(self, article)
+        dialog = ArticleDialog(self, article, self.state.issue, self.state.journal)
         if dialog.exec():
             self.state.issue.save_article(dialog.apply())
+            self.state.log("Edited article details", article.title[:80])
+            self._mark_pages_outdated()
+            self.state.data_changed.emit()
+        elif dialog.restored:
+            self.state.log("Restored an earlier version", article.title[:80])
             self._mark_pages_outdated()
             self.state.data_changed.emit()
 

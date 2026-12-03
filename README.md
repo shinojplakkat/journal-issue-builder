@@ -84,6 +84,32 @@ editorial board and contents pages; the layout preview includes front and back c
 - `references.py`: MLA 9 and APA 7 formatting, offline reading of references with no online record (marked
   "Please check"), and detection of in-text citations in the other style. The style is set per journal.
 
+## Editorial work, indexing files and safety (0.11)
+
+- `editorial.py`: submission register and reviewer list (`editorial/register.json`), received versions, the
+  double-blind copy (`blind_copy()` removes identity paragraphs found by the analyser and replaces author names),
+  review requests with due dates, plagiarism and proof records. There are no reviewer accounts.
+- `letters.py`: letters and the certificate of publication as DOCX on the journal letterhead, PDF by LibreOffice.
+- `outputs/metadata.py`: per-article Zenodo upload sets (`metadata.json` in the Zenodo deposition shape), DOAJ
+  article XML, CSV list, RIS, BibTeX and JATS 1.3 XML; written to `output/publishing/` by each export. No network.
+- `safety.py`: zipped backups of the journal folder without `work/` and `output/` (on close, before export, on
+  demand), kept in a backup folder and a pen-drive folder (newest 50 by default; copies made while the pen drive
+  is absent are queued). Settings in `backup.json` next to `users.json`. Restore unpacks into an empty folder.
+  `activity_log.jsonl` in the journal folder (admin-only viewer). Article history: each changed save of
+  `article.json` keeps the previous version in `articles/<id>/history/` (30 kept).
+- `pdfops/shaped.py`: running headers and citation lines that the bundled Latin fonts cannot draw (Malayalam)
+  are set on small pages of one Word file by LibreOffice, cropped and placed on the page; cached per session.
+- `analyzer/rules.py`: Malayalam markers for abstract, keywords and references, Malayalam names and institutions.
+- `settings/script_fonts.ensure_bundled_fonts()`: installs the bundled Manjari font for the current user at start-up
+  when no Manjari font is installed.
+- Accessibility: picture descriptions (`Article.alt_texts`) written to `wp:docPr/@descr`; `/Lang` and
+  `DisplayDocTitle` in the PDFs. PDF/A: built-in `PDFA_def.ps` and a Pillow-generated sRGB profile when
+  Ghostscript or the system has none; article PDFs get PDF/A copies too.
+- Wide tables: six or more columns are set smaller; with `Article.landscape_tables`, seven or more columns go in a
+  landscape section, and `pdfops/merge.assemble()` turns landscape pages onto the portrait page.
+- `statistics.py`: figures from issues and the register, author database (keyed by ORCID, else folded name),
+  volume author index (DOCX). `lookup.py`: Crossref / DataCite by DOI and the public ORCID record, on request.
+
 ## Data on disk
 
 ```
@@ -96,7 +122,10 @@ editorial board and contents pages; the layout preview includes front and back c
     originals/                 copies of the submitted files
     work/                      converted and laid-out files (can be deleted; rebuilt as needed)
     articles/<id>/article.json labels, details, review status
-    output/                    PDFs and export_log.txt
+    output/                    PDFs and export_log.txt; publishing/ (Zenodo, DOAJ, CSV, RIS, BibTeX, JATS)
+  editorial/register.json      submissions and reviewers; editorial/<MS number>/ files, reports, letters
+  activity_log.jsonl           who did what, when
+  backups/                     default backup folder (zip files)
 ```
 
 ## Book publishing (new)
