@@ -152,7 +152,34 @@ class IssueFolder:
         return IssueSettings.from_dict(read_json(self.issue_file))
 
     def save(self, settings: IssueSettings) -> None:
+        """Save the issue settings.
+
+        If the volume or issue number changed, no other issue of the journal
+        may already use them (FileExistsError), and the folder is renamed to
+        match (vol2-issue1) when that name is free.
+        """
+        if self.issue_file.is_file():
+            old = self.load()
+            if (old.volume, old.number) != (settings.volume, settings.number):
+                self._check_number_free(settings)
+                target = self.path.parent / settings.slug
+                if not target.exists():
+                    self.path.rename(target)
+                    self.path = target
         write_json(self.issue_file, settings.to_dict())
+
+    def _check_number_free(self, settings: IssueSettings) -> None:
+        for other in self.journal.list_issues():
+            if other.path.resolve() == self.path.resolve():
+                continue
+            try:
+                taken = other.load()
+            except Exception:
+                continue
+            if (taken.volume, taken.number) == (settings.volume, settings.number):
+                raise FileExistsError(
+                    f"Volume {settings.volume}, Issue {settings.number} already exists. "
+                    "Choose another volume or issue number.")
 
     # ------------------------------------------------------------------ articles
 

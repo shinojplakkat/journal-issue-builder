@@ -19,6 +19,9 @@ from ..pdfops.stamp import SANS, SANS_BOLD, register_fonts
 from ..settings.defaults import PAPER_SIZES_MM
 
 
+SHEETS = ("A5", "A4", "A3", "A2")
+
+
 def _mm(v: float) -> float:
     return v * PT_PER_MM
 

@@ -21,7 +21,7 @@ from ..pdfops import bookmarks, compose, imposition, inspect, merge
 from ..pdfops.compose import Layer
 from ..pdfops.inspect import PT_PER_MM
 from ..pdfops.stamp import SANS, SANS_BOLD, printable, register_fonts
-from ..settings.defaults import PAPER_SIZES_MM
+from ..settings.defaults import PAPER_SIZES_MM, SHEET_FOR_BOOKLET
 from ..settings.load_save import safe_name, unique_name
 from ..settings.models import IssueSettings, JournalSettings
 from .interior import build_interior
@@ -140,7 +140,8 @@ def make_offprints(plan: Plan, journal: JournalSettings, issue: IssueSettings, c
             items += [(None, 0)] * (total - len(items) - 1) + [(covers.back, 0)]
             pdf, sources = merge.assemble(items, width, height)
             target = folder / f"{base}_print_booklet.pdf"
-            imposed = imposition.impose_pdf(pdf, layout.page_size, PAPER_SIZES_MM)
+            imposed = imposition.impose_pdf(pdf, layout.page_size, PAPER_SIZES_MM,
+                                             SHEET_FOR_BOOKLET.get(layout.page_size))
             try:
                 merge.save(imposed, target)
             finally:

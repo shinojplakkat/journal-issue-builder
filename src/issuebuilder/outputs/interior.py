@@ -63,6 +63,9 @@ def build_interior(plan: Plan, journal: JournalSettings, issue: IssueSettings, s
             if spec.print_number or spec.element == "contents":
                 stamp.number = number
             if spec.first_of_article:
+                # The first article page has a journal-only running head; its
+                # citation, if enabled, sits below the rule rather than over it.
+                stamp.header = spec.header
                 placement = placements.get(spec.element)
                 if placement and layout.citation_line:
                     stamp.citation = citation_line(journal, issue, placement.pages_label)
@@ -70,9 +73,6 @@ def build_interior(plan: Plan, journal: JournalSettings, issue: IssueSettings, s
                         stamp.citation_y_offset_pt = 10
                     if placement.article.doi:
                         stamp.doi_url = f"https://doi.org/{placement.article.doi}"
-                # The first article page has a journal-only running head; its
-                # citation, if enabled, sits below the rule rather than over it.
-                stamp.header = spec.header
             else:
                 stamp.header = spec.header
         stamps.append(stamp)

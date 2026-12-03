@@ -16,7 +16,7 @@ from ..assembler.blank_pages import required_total
 from ..assembler.issue import PageSpec, Plan, make_plan
 from ..checks.validation import Finding, check_issue
 from ..cover import wrap
-from ..settings.defaults import PAPER_SIZES_MM
+from ..settings.defaults import PAPER_SIZES_MM, SHEET_FOR_BOOKLET
 from ..settings.load_save import IssueFolder, JournalFolder
 from ..settings.models import GLUE
 from ..tools import ghostscript
@@ -135,10 +135,15 @@ def run_export(journal_folder: JournalFolder, issue_folder: IssueFolder,
                 result.files += files
                 result.notes += notes
             say("Making calibration sheets")
-            sheet = printing.SHEET_FOR_BOOKLET.get(issue.layout.page_size, "A4") if mode != GLUE \
-                else issue.layout.page_size
-            for paper in ("A5", "A4", "A3", "A2"):
-                landscape = paper == sheet and mode != GLUE
+            # Only the papers this job is printed on: the interior sheet and the cover sheet.
+            size = issue.layout.page_size
+            if mode == GLUE:
+                interior_paper = size if size in calibration.SHEETS else "A3"
+                papers = {interior_paper: False, "A3": True}
+            else:
+                sheet = SHEET_FOR_BOOKLET.get(size, "A4")
+                papers = {sheet: True}
+            for paper, landscape in papers.items():
                 target = print_dir / f"calibration_{paper}{'_landscape' if landscape else ''}.pdf"
                 profile = issue.printing.paper_profiles.get(paper, {})
                 calibration.calibration_sheet(

@@ -30,4 +30,22 @@ PAPER_SIZES_MM = {
     "A5": (148.0, 210.0),
     "A4": (210.0, 297.0),
     "A3": (297.0, 420.0),
+    # Common publisher trim sizes for journals
+    "B5": (176.0, 250.0),
+    "170x240": (170.0, 240.0),
+    "6x9": (152.4, 228.6),
 }
+
+# Page sizes offered for journal issues, as (key, label)
+PAGE_SIZE_CHOICES = [
+    ("A5", "A5 (148 × 210 mm)"),
+    ("6x9", "6 × 9 in (152 × 229 mm)"),
+    ("170x240", "170 × 240 mm (publisher standard)"),
+    ("B5", "B5 (176 × 250 mm)"),
+    ("A4", "A4 (210 × 297 mm)"),
+    ("A3", "A3 (297 × 420 mm)"),
+]
+
+# Sheet a stapled booklet is printed on: two pages side by side.
+# Non-A sizes are printed centred on A3 and trimmed.
+SHEET_FOR_BOOKLET = {"A5": "A4", "A4": "A3", "A3": "A2", "B5": "A3", "170x240": "A3", "6x9": "A3"}

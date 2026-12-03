@@ -26,7 +26,8 @@ from ..pdfops import compose, merge
 from ..pdfops.compose import Layer
 from ..pdfops.inspect import PT_PER_MM
 from ..pdfops.stamp import SANS, SANS_BOLD, SERIF, printable, register_fonts
-from ..settings.defaults import PAPER_SIZES_MM, PhysicalSettings
+from ..pdfops.imposition import booklet_sheet_mm
+from ..settings.defaults import PAPER_SIZES_MM, SHEET_FOR_BOOKLET, PhysicalSettings
 from ..settings.load_save import IssueFolder, JournalFolder
 from ..settings.models import IssueSettings, JournalSettings
 from ..settings.designs import cover_colors, palette
@@ -541,9 +542,10 @@ def _marks_overlay(width: float, height: float, draw) -> bytes:
 def staple_cover(covers: CoverPages, issue: IssueSettings, target: Path) -> list[str]:
     """Back cover left, front cover right, on one landscape sheet (A4 for A5, A3 for A4)."""
     width, height = PAPER_SIZES_MM[issue.layout.page_size]
-    sheet_w, sheet_h = 2 * width, height
-    layers = [Layer(covers.back, rect=(0, 0, _mm(width), _mm(height))),
-              Layer(covers.front, rect=(_mm(width), 0, _mm(2 * width), _mm(height)))]
+    sheet_w, sheet_h, ox, oy = booklet_sheet_mm(issue.layout.page_size, PAPER_SIZES_MM,
+                                                SHEET_FOR_BOOKLET.get(issue.layout.page_size))
+    layers = [Layer(covers.back, rect=(_mm(ox), _mm(oy), _mm(ox + width), _mm(oy + height))),
+              Layer(covers.front, rect=(_mm(ox + width), _mm(oy), _mm(ox + 2 * width), _mm(oy + height)))]
     edge = issue.printing.unprintable_edge_mm
 
     def marks(c):
@@ -552,9 +554,17 @@ def staple_cover(covers: CoverPages, issue: IssueSettings, target: Path) -> list
         # Short fold ticks at top and bottom, inside the printable area.
         c.setStrokeColor(Color(0.5, 0.5, 0.5))
         c.setLineWidth(0.4)
-        x = _mm(width)
+        x = _mm(ox + width)
         c.line(x, _mm(sheet_h - edge), x, _mm(sheet_h - edge - 4))
         c.line(x, _mm(edge), x, _mm(edge + 4))
+        if ox or oy:
+            # Trim marks at the corners of the cover when it does not fill the sheet.
+            for cx in (ox, ox + 2 * width):
+                for cy in (oy, oy + height):
+                    dx = -1 if cx == ox else 1
+                    dy = -1 if cy == oy else 1
+                    c.line(_mm(cx), _mm(cy + dy * 2), _mm(cx), _mm(cy + dy * 7))
+                    c.line(_mm(cx + dx * 2), _mm(cy), _mm(cx + dx * 7), _mm(cy))
 
     layers.append(Layer(_marks_overlay(_mm(sheet_w), _mm(sheet_h), marks)))
     compose.compose_sheet(_mm(sheet_w), _mm(sheet_h), layers, target)

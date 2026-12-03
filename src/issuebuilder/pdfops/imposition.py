@@ -60,12 +60,29 @@ def print_sequence(page_count: int) -> list[int]:
     return sequence
 
 
-def impose_pdf(interior: Pdf, size: str, paper_sizes_mm: dict[str, tuple[float, float]]) -> Pdf:
+def booklet_sheet_mm(size: str, paper_sizes_mm: dict[str, tuple[float, float]],
+                     sheet: str | None = None) -> tuple[float, float, float, float]:
+    """Sheet width and height (landscape) and the offset of the page pair on it.
+
+    A5 on A4 (and A4 on A3) fills the sheet exactly. Other trim sizes are
+    centred on the larger sheet, to be trimmed after binding.
+    """
+    width, height = paper_sizes_mm[size]
+    pair_w, pair_h = 2 * width, height
+    if sheet and sheet in paper_sizes_mm:
+        short, long = paper_sizes_mm[sheet]
+        if long >= pair_w - 0.5 and short >= pair_h - 0.5:
+            return long, short, (long - pair_w) / 2, (short - pair_h) / 2
+    return pair_w, pair_h, 0.0, 0.0
+
+
+def impose_pdf(interior: Pdf, size: str, paper_sizes_mm: dict[str, tuple[float, float]],
+               sheet: str | None = None) -> Pdf:
     """Place reading-order pages onto landscape sheets for saddle stitching."""
     width, height = paper_sizes_mm[size]
-    sheet_w, sheet_h = 2 * width, height
-    left = Rectangle(0, 0, mm(width), mm(height))
-    right = Rectangle(mm(width), 0, mm(2 * width), mm(height))
+    sheet_w, sheet_h, ox, oy = booklet_sheet_mm(size, paper_sizes_mm, sheet)
+    left = Rectangle(mm(ox), mm(oy), mm(ox + width), mm(oy + height))
+    right = Rectangle(mm(ox + width), mm(oy), mm(ox + 2 * width), mm(oy + height))
     out = Pdf.new()
     for sheet in booklet_sheets(len(interior.pages)):
         for side in (sheet.front, sheet.back):
