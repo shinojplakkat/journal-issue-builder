@@ -413,7 +413,8 @@ class ReviewScreen(QWidget):
     def review_references(self) -> None:
         if self.article is None:
             return
-        dialog = ReferenceReviewDialog(self.article, self.save, self)
+        style = self.state.journal.load_journal().reference_style if self.state.journal else "mla9"
+        dialog = ReferenceReviewDialog(self.article, self.save, self, style=style)
         dialog.exec()
         if dialog.saved_changes:
             self.fill_table()

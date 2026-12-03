@@ -10,7 +10,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QAbstractItemView, QDialog, QDialogButtonBox, QHBoxLayout, QHeaderView, QLabel,
                                QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
-from ...references import check_reference
+from ...references import STYLES, check_reference, in_text_mismatches
 from ...settings.models import Article
 from ..common import Worker, error, note
 
@@ -18,8 +18,10 @@ _HEADING = re.compile(r"^\s*(?:references|bibliography|works cited|works consult
 
 
 class ReferenceReviewDialog(QDialog):
-    def __init__(self, article: Article, save_article, parent: QWidget | None = None):
+    def __init__(self, article: Article, save_article, parent: QWidget | None = None, style: str = "mla9"):
         super().__init__(parent)
+        self.style = style if style in STYLES else "mla9"
+        self.style_name = STYLES[self.style]
         self.article = article
         self.save_article = save_article
         self.rows: list[tuple[int, object]] = []
@@ -30,7 +32,7 @@ class ReferenceReviewDialog(QDialog):
         self.resize(1100, 620)
 
         self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["Online check", "Best result", "Works Cited entry (editable)", "Save"])
+        self.table.setHorizontalHeaderLabels(["Check", "Best result", ("Works Cited" if style == "mla9" else "Reference list") + " entry (editable)", "Save"])
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeader().resizeSection(0, 160)
         self.table.horizontalHeader().resizeSection(1, 260)
@@ -43,14 +45,16 @@ class ReferenceReviewDialog(QDialog):
                                    QAbstractItemView.EditTrigger.SelectedClicked)
         self.table.itemChanged.connect(self._citation_edited)
 
-        self.note = QLabel("Each reference is sent to Crossref, OpenAlex and Google Books for lookup. OpenAlex is used when Crossref has no close match. A database record is evidence that a work is indexed, "
-                           "not proof that every detail in the submitted citation is correct. Review each match "
-                           "before applying it. MLA formatting follows the ninth edition.")
+        self.note = QLabel(f"Journal reference style: {self.style_name} (change it on the Design screen). Each reference "
+                           "is looked up in Crossref, OpenAlex and Google Books; a reference with no online record "
+                           "is formatted from its own text and marked 'Please check'. Review every entry before "
+                           "saving. Only the reference list is changed: in-text citations are listed below for "
+                           "you to correct in the article.")
         self.note.setWordWrap(True)
         self.progress = note("")
         self.check_button = QPushButton("Check all online")
         self.check_button.clicked.connect(self.check_all)
-        self.apply_button = QPushButton("Use selected match and format as MLA 9")
+        self.apply_button = QPushButton(f"Use selected result ({self.style_name})")
         self.apply_button.clicked.connect(self.apply_selected)
         self.open_button = QPushButton("Open selected online record")
         self.open_button.clicked.connect(self.open_selected)
@@ -72,6 +76,12 @@ class ReferenceReviewDialog(QDialog):
         layout.addWidget(box)
 
         self._load_blocks()
+        body = " ".join(b.text for b in article.blocks if b.label in ("body", "other", "abstract"))
+        wrong = in_text_mismatches(body, self.style)
+        if wrong:
+            shown = ", ".join(dict.fromkeys(wrong))
+            self.progress.setText(f"In-text citations that do not follow {self.style_name}: {shown[:400]}"
+                                  + ("…" if len(shown) > 400 else ""))
         if not self.rows:
             self.note.setText("No reference paragraphs are labelled as references. In the review table, label each "
                               "bibliography paragraph as References, then reopen this tool.")
@@ -138,7 +148,7 @@ class ReferenceReviewDialog(QDialog):
             results = []
             for number, (_index, citation) in enumerate(refs, 1):
                 report(f"Checking reference {number} of {len(refs)}…")
-                results.append(check_reference(citation))
+                results.append(check_reference(citation, self.style))
                 if number < len(refs):
                     time.sleep(0.15)
             return results
@@ -200,9 +210,10 @@ class ReferenceReviewDialog(QDialog):
             citation = self.table.item(row, 2)
             citation.setText(result["formatted"])
             citation.setData(Qt.ItemDataRole.UserRole + 1, list(result.get("italic_terms", [])))
-            citation.setData(Qt.ItemDataRole.UserRole + 2, "mla9")
+            citation.setData(Qt.ItemDataRole.UserRole + 2, self.style)
             applied += 1
-        self.progress.setText(f"Applied MLA formatting to {applied} selected reference(s). Edit any entry in the last column if needed.")
+        self.progress.setText(f"Applied {self.style_name} formatting to {applied} selected reference(s). "
+                              "Edit any entry if needed, then save.")
 
     def open_selected(self) -> None:
         selected = self.table.selectionModel().selectedRows()
@@ -223,7 +234,7 @@ class ReferenceReviewDialog(QDialog):
         updated = citation.text().strip()
         block.text = updated
         block.italic_terms = citation.data(Qt.ItemDataRole.UserRole + 1) or []
-        block.reference_style = citation.data(Qt.ItemDataRole.UserRole + 2) or ("mla9" if old != updated else "")
+        block.reference_style = citation.data(Qt.ItemDataRole.UserRole + 2) or (self.style if old != updated else "")
         result = self.table.item(row, 0).data(Qt.ItemDataRole.UserRole) or {}
         if result:
             block.reference_status = result.get("status", "checked")
@@ -243,7 +254,7 @@ class ReferenceReviewDialog(QDialog):
             self.article.correction_log.append({
                 "time": datetime.now().astimezone().isoformat(timespec="minutes"),
                 "action": "Reference list edited",
-                "details": f"Saved {len(changes)} reference change(s); MLA 9 output is applied during article export.",
+                "details": f"Saved {len(changes)} reference change(s); {self.style_name} output is applied during article export.",
             })
 
     def save_row(self, row: int) -> None:

@@ -1,0 +1,155 @@
+"""User accounts for this computer (one list for every journal on it).
+
+- The first start creates "admin" with the password "admin"; the program then
+  insists on a new password and shows a one-time recovery code.
+- Only the admin manages users (add, remove, reset password). Other users can
+  do everything else.
+- Passwords are stored only as salted PBKDF2 hashes.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import sys
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+ADMIN = "admin"
+ITERATIONS = 200_000
+MIN_PASSWORD = 6
+
+
+def accounts_file() -> Path:
+    """Per-user application data folder, the same for every journal."""
+    override = os.environ.get("ISSUEBUILDER_ACCOUNTS")
+    if override:
+        return Path(override)
+    if sys.platform == "win32":
+        base = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+    return base / "JournalIssueBuilder" / "users.json"
+
+
+def _hash(secret: str, salt: str) -> str:
+    return hashlib.pbkdf2_hmac("sha256", secret.encode("utf-8"), bytes.fromhex(salt), ITERATIONS).hex()
+
+
+@dataclass
+class User:
+    name: str
+    salt: str
+    password_hash: str
+    must_change: bool = False
+    is_admin: bool = False
+
+    def check(self, password: str) -> bool:
+        return hmac.compare_digest(self.password_hash, _hash(password, self.salt))
+
+
+@dataclass
+class Accounts:
+    users: dict[str, User] = field(default_factory=dict)
+    recovery_salt: str = ""
+    recovery_hash: str = ""
+    path: Path | None = None
+
+    # ------------------------------------------------------------------ storage
+
+    @classmethod
+    def load(cls, path: Path | None = None) -> "Accounts":
+        path = path or accounts_file()
+        accounts = cls(path=path)
+        if path.is_file():
+            data = json.loads(path.read_text(encoding="utf-8"))
+            accounts.users = {name: User(**values) for name, values in data.get("users", {}).items()}
+            accounts.recovery_salt = data.get("recovery_salt", "")
+            accounts.recovery_hash = data.get("recovery_hash", "")
+        if ADMIN not in accounts.users:
+            accounts.users[ADMIN] = _new_user(ADMIN, "admin", must_change=True, is_admin=True)
+            accounts.save()
+        return accounts
+
+    def save(self) -> None:
+        assert self.path is not None
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        data = {"users": {name: asdict(user) for name, user in self.users.items()},
+                "recovery_salt": self.recovery_salt, "recovery_hash": self.recovery_hash}
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        os.replace(tmp, self.path)
+
+    # ------------------------------------------------------------------ actions
+
+    def login(self, name: str, password: str) -> User | None:
+        user = self.users.get(name.strip().lower())
+        return user if user is not None and user.check(password) else None
+
+    def set_password(self, name: str, password: str) -> str | None:
+        """Change a password. For the admin's first change, returns a new recovery code."""
+        if len(password) < MIN_PASSWORD:
+            raise ValueError(f"The password must have at least {MIN_PASSWORD} characters.")
+        if password.lower() in ("admin", "password", "123456"):
+            raise ValueError("Choose a less obvious password.")
+        user = self.users[name]
+        replaced = _new_user(name, password, is_admin=user.is_admin)
+        self.users[name] = replaced
+        code = None
+        if user.is_admin and not self.recovery_hash:
+            code = self.new_recovery_code()
+        self.save()
+        return code
+
+    def new_recovery_code(self) -> str:
+        """A one-time code that lets the admin set a new password if it is forgotten."""
+        code = "-".join(secrets.token_hex(2).upper() for _ in range(4))
+        self.recovery_salt = secrets.token_hex(16)
+        self.recovery_hash = _hash(code.replace("-", "").upper(), self.recovery_salt)
+        self.save()
+        return code
+
+    def recover_admin(self, code: str, new_password: str) -> str:
+        """Use the recovery code; returns the NEXT recovery code (each code works once)."""
+        cleaned = code.replace("-", "").replace(" ", "").upper()
+        if not self.recovery_hash or not hmac.compare_digest(self.recovery_hash, _hash(cleaned, self.recovery_salt)):
+            raise ValueError("The recovery code is not correct.")
+        self.recovery_hash = ""
+        code = self.set_password(ADMIN, new_password)  # makes a fresh code
+        return code or self.new_recovery_code()
+
+    def add_user(self, name: str, password: str) -> None:
+        name = name.strip().lower()
+        if not name or not name.replace(".", "").replace("_", "").replace("-", "").isalnum():
+            raise ValueError("Use letters, digits, dot, dash or underscore for the user name.")
+        if name in self.users:
+            raise ValueError(f"The user '{name}' already exists.")
+        if len(password) < MIN_PASSWORD:
+            raise ValueError(f"The password must have at least {MIN_PASSWORD} characters.")
+        self.users[name] = _new_user(name, password, must_change=True)
+        self.save()
+
+    def remove_user(self, name: str) -> None:
+        if name == ADMIN:
+            raise ValueError("The admin account cannot be removed.")
+        self.users.pop(name, None)
+        self.save()
+
+    def reset_password(self, name: str, temporary: str) -> None:
+        """Admin sets a temporary password; the user must change it at the next login."""
+        if len(temporary) < MIN_PASSWORD:
+            raise ValueError(f"The password must have at least {MIN_PASSWORD} characters.")
+        user = self.users[name]
+        self.users[name] = _new_user(name, temporary, must_change=True, is_admin=user.is_admin)
+        self.save()
+
+
+def _new_user(name: str, password: str, *, must_change: bool = False, is_admin: bool = False) -> User:
+    salt = secrets.token_hex(16)
+    return User(name=name, salt=salt, password_hash=_hash(password, salt),
+                must_change=must_change, is_admin=is_admin)

@@ -646,7 +646,7 @@ def apply_reviewed_blocks(document, article: Article) -> Article:
         updated = copy(block)
         updated.i = index
         updated.source_indices = [index]
-        if updated.label == "references" and updated.reference_style == "mla9":
+        if updated.label == "references" and updated.reference_style in ("mla9", "apa7"):
             _format_reference_italics(paragraph, updated.text.replace("\n\n", "\n"), updated.italic_terms)
         rebuilt.blocks.append(updated)
     return rebuilt
@@ -678,7 +678,7 @@ def apply_reference_edits(document, article: Article) -> None:
     """Apply approved MLA text even when original article typography is retained."""
     original = list(document.paragraphs)
     for block in article.blocks:
-        if block.label != "references" or block.reference_style != "mla9":
+        if block.label != "references" or block.reference_style not in ("mla9", "apa7"):
             continue
         indices = block.source_indices or [block.i]
         valid = [index for index in indices if 0 <= index < len(original)]
