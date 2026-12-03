@@ -10,8 +10,6 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 
-from PySide6.QtGui import QFontDatabase
-
 SCRIPT_RANGES = {
     "Arabic": ((0x0600, 0x06FF), (0x0750, 0x077F), (0x08A0, 0x08FF)),
     "Hebrew": ((0x0590, 0x05FF),),
@@ -57,6 +55,8 @@ def script_font(script: str, indic_font: str, mappings: dict[str, str] | None = 
 
 def import_user_font(source: str | Path) -> tuple[str, Path]:
     """Install a local OTF/TTF font for the current user and return its family and path."""
+    from PySide6.QtGui import QFontDatabase  # Qt only for the font-import button
+
     source_path = Path(source).expanduser().resolve()
     if source_path.suffix.casefold() not in {".otf", ".ttf", ".ttc"} or not source_path.is_file():
         raise ValueError("Choose an OTF, TTF or TTC font file.")

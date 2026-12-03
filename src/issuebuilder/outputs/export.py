@@ -78,6 +78,7 @@ def run_export(journal_folder: JournalFolder, issue_folder: IssueFolder,
         result.findings = check_issue(journal_folder, issue_folder)
         say("Making covers")
         covers = wrap.cover_pages(journal_folder, issue_folder, journal, issue)
+        result.notes += covers.notes
 
         if options.electronic_issue:
             say("Making the electronic issue")

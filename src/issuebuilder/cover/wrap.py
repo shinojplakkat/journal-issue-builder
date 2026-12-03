@@ -15,6 +15,7 @@ import math
 from dataclasses import dataclass
 from pathlib import Path
 
+from pikepdf import Pdf
 from reportlab.lib.colors import Color, HexColor, black, white
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
@@ -33,6 +34,7 @@ from ..settings.models import IssueSettings, JournalSettings
 from ..settings.designs import cover_colors, palette
 from .spine import WrapSize, fits_on_sheet, wrap_size
 from .logo import add_logo
+from .styles import STYLES, build_covers
 
 
 def _mm(v: float) -> float:
@@ -45,6 +47,11 @@ class CoverPages:
     back: Path
     front_image: Path | None = None   # the uploaded pictures, used to fill the bleed exactly
     back_image: Path | None = None
+    notes: list = None                # warnings, e.g. cover text that did not fit
+
+    def __post_init__(self):
+        if self.notes is None:
+            self.notes = []
 
 
 def image_page(image: Path, target: Path, width_mm: float, height_mm: float) -> Path:
@@ -368,7 +375,11 @@ def _cover_text(journal: JournalSettings, issue: IssueSettings, layout, side: st
     """Create a transparent, Unicode-capable text page using the existing Word renderer."""
     page = fm.Page(layout)
     _, height = PAPER_SIZES_MM[layout.page_size]
-    white_text = RGBColor(255, 255, 255)
+    colour_value = (getattr(journal, "cover_title_color", "") or "#FFFFFF").strip().lstrip("#")
+    try:
+        white_text = RGBColor.from_string(colour_value.upper())
+    except ValueError:
+        white_text = RGBColor(255, 255, 255)
     align = WD_ALIGN_PARAGRAPH.CENTER
     if side == "front":
         template_alignment = {
@@ -485,8 +496,26 @@ def cover_pages(journal_folder: JournalFolder, issue_folder: IssueFolder, journa
     width, height = PAPER_SIZES_MM[layout.page_size]
     folder = issue_folder.work / "_cover"
     folder.mkdir(parents=True, exist_ok=True)
+
+    def asset(name: str) -> Path | None:
+        path = issue_folder.assets / name if name else None
+        return path if path is not None and path.is_file() else None
+
+    if getattr(journal, "cover_style", "legacy") in STYLES:
+        logo = asset(issue.cover.logo_image) or journal_folder.logo_path(journal)
+        articles = issue_folder.load_articles(issue)
+        front, back, notes = build_covers(journal.cover_style, journal, issue, articles, folder,
+                                          asset(issue.cover.front_image), asset(issue.cover.back_image), logo)
+        return CoverPages(front, back, asset(issue.cover.front_image), asset(issue.cover.back_image), notes)
+
     text_pages = fm.render({"front_text": _cover_text(journal, issue, layout, "front"),
                             "back_text": _cover_text(journal, issue, layout, "back")}, folder)
+    notes = []
+    for side in ("front", "back"):
+        with Pdf.open(text_pages[f"{side}_text"]) as text_pdf:
+            if len(text_pdf.pages) > 1:
+                notes.append(f"The {side} cover text is longer than one page and was cut; "
+                             "shorten it in the journal details.")
     front_color, back_color = cover_colors(journal, issue.cover)
 
     def build(side: str) -> Path:
@@ -501,8 +530,12 @@ def cover_pages(journal_folder: JournalFolder, issue_folder: IssueFolder, journa
         target = folder / f"{side}.pdf"
         _primary, accent, _pale = palette(journal)
         accent_layer = _cover_accent(width, height, accent)
-        compose.overlay_page(background, [Layer(accent_layer), Layer(_cover_band(width, height)),
-                                           Layer(text_pages[f"{side}_text"])], target)
+        layers = [Layer(accent_layer)]
+        if picture is not None and picture.is_file():
+            # A reading band keeps the details legible over a photograph only.
+            layers.append(Layer(_cover_band(width, height)))
+        layers.append(Layer(text_pages[f"{side}_text"]))
+        compose.overlay_page(background, layers, target)
         if side == "front" and issue.cover.logo_image:
             logo_position = (getattr(journal, "cover_logo_position", "top_right")
                              if issue.cover.logo_position == "top_right" else issue.cover.logo_position)
@@ -513,7 +546,7 @@ def cover_pages(journal_folder: JournalFolder, issue_folder: IssueFolder, journa
             (folder / ".front_logo.pdf").replace(target)
         return target
 
-    return CoverPages(build("front"), build("back"))
+    return CoverPages(build("front"), build("back"), notes=notes)
 
 
 def physical(issue: IssueSettings) -> PhysicalSettings:

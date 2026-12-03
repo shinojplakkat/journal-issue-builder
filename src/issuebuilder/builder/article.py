@@ -36,7 +36,7 @@ def _cache_key(article: Article, layout: LayoutSettings) -> str:
         "dates": article.dates,
         "doi": article.doi,
         "layout": layout.to_dict(),
-        "builder": 7,  # raise when the layout code changes, to rebuild everything
+        "builder": 8,  # raise when the layout code changes, to rebuild everything
     }
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 

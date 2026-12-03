@@ -1,7 +1,9 @@
 """Built-in journal page design palettes."""
 
 DESIGNS = {
-    "classic": ("Scholarly Classic", "#17324D", "#B58A3A", "#F2EEE5"),
+    "classic": ("Humanities Classic", "#1F3A5F", "#B08D57", "#F4EFE6"),
+    "contemporary": ("Contemporary Research", "#0F4C5C", "#E36414", "#F5F7F8"),
+    "research": ("Two-column Research", "#003B71", "#00A3AD", "#EEF3F8"),
     "geometry": ("Modern Geometry", "#173B57", "#1F9AA5", "#EAF3F5"),
     "botanical": ("Humanities Botanical", "#34483A", "#8C6C46", "#F1F0E9"),
     "minimal": ("Minimal Monochrome", "#252525", "#777777", "#F1F1F1"),

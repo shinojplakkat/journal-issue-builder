@@ -117,6 +117,8 @@ class JournalSettings(Record):
     cover_logo_offset_x_mm: float = 0
     cover_logo_offset_y_mm: float = 0
     back_cover_text: str = ""
+    cover_style: str = "legacy"        # legacy, classic, contemporary, research (see cover/styles.py)
+    reference_style: str = "mla9"      # mla9 or apa7, for every article of the journal
     contents_heading: str = "Contents"
     editorial_heading: str = "Editorial Board"
 
@@ -142,6 +144,10 @@ class LayoutSettings(Record):
     body_color: str = "#1F2937"
     heading_color: str = "#17324D"
     paragraph_space_after_pt: float = 0
+    columns: int = 1                  # 1 or 2 columns of body text (title block stays full width)
+    column_gap_mm: float = 6
+    title_alignment: str = "center"   # article title block: center or left
+    abstract_style: str = "plain"     # plain, shaded or ruled
     title_pt: float = 15
     subtitle_pt: float = 12
     h1_pt: float = 12
@@ -186,6 +192,14 @@ class LayoutSettings(Record):
                        h1_pt=16, h2_pt=14, abstract_pt=12, ref_pt=11, footnote_pt=11,
                        header_pt=10, number_pt=11, margin_top=30, margin_bottom=30,
                        margin_inside=35, margin_outside=28)
+        if size in ("B5", "170x240"):
+            return cls(page_size=size, body_pt=10.5, line_pt=13.5, title_pt=16, subtitle_pt=12,
+                       h1_pt=12, h2_pt=11, abstract_pt=9.5, ref_pt=9, footnote_pt=8.5,
+                       header_pt=8, number_pt=9, margin_top=20, margin_bottom=22,
+                       margin_inside=22, margin_outside=18)
+        if size == "6x9":
+            return cls(page_size=size, margin_top=18, margin_bottom=20, margin_inside=19,
+                       margin_outside=16)
         if size == "A4":
             return cls(page_size="A4", body_pt=12, line_pt=15, title_pt=16, subtitle_pt=13,
                        h1_pt=13, h2_pt=12, abstract_pt=10, ref_pt=10, footnote_pt=10,

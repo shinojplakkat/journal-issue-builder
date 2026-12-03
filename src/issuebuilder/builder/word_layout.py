@@ -353,6 +353,93 @@ def _split_run_by_script(run: Run) -> list[Run]:
 
 # --------------------------------------------------------------------------- restyling
 
+def _rgb(value: str) -> RGBColor:
+    value = (value or "").strip().lstrip("#")
+    try:
+        return RGBColor.from_string(value.upper()) if len(value) == 6 else BLACK
+    except ValueError:
+        return BLACK
+
+
+def _abstract_style(paragraph, style: str, label: str) -> None:
+    """Shaded box or thin rules around the abstract and keywords."""
+    ppr = paragraph._p.get_or_add_pPr()
+    if style == "shaded":
+        shd = OxmlElement("w:shd")
+        shd.set(qn("w:val"), "clear")
+        shd.set(qn("w:color"), "auto")
+        shd.set(qn("w:fill"), "EEF2F6")
+        ppr.append(shd)
+    elif style == "ruled":
+        borders = OxmlElement("w:pBdr")
+        for side in ("top", "bottom") if label == "abstract" else ("bottom",):
+            edge = OxmlElement(f"w:{side}")
+            edge.set(qn("w:val"), "single")
+            edge.set(qn("w:sz"), "4")
+            edge.set(qn("w:space"), "4")
+            edge.set(qn("w:color"), "8A8A8A")
+            borders.append(edge)
+        ppr.append(borders)
+
+
+def apply_columns(document, layout: LayoutSettings, split_after=None) -> None:
+    """Two columns of body text, with the title block above them at full width.
+
+    In Word files a section's settings live in its last paragraph, so a
+    one-column section is closed after the title block (split_after) and the
+    rest of the article continues on the same page in two columns.
+    """
+    if int(getattr(layout, "columns", 1) or 1) < 2:
+        return
+    body = document.element.body
+    final = body.find(qn("w:sectPr"))
+    if final is None:
+        return
+    gap_twips = str(int(round(layout.column_gap_mm / 25.4 * 1440)))
+    if split_after is not None and split_after.getparent() is body:
+        front = deepcopy(final)
+        for el in front.findall(qn("w:cols")) + front.findall(qn("w:type")):
+            front.remove(el)
+        one = OxmlElement("w:cols")
+        one.set(qn("w:num"), "1")
+        _insert_after_margins(front, one)
+        split_after.get_or_add_pPr().append(front)
+        kind = OxmlElement("w:type")
+        kind.set(qn("w:val"), "continuous")
+        page_size = final.find(qn("w:pgSz"))
+        if page_size is not None:
+            page_size.addprevious(kind)
+        else:
+            final.insert(0, kind)
+    for el in final.findall(qn("w:cols")):
+        final.remove(el)
+    cols = OxmlElement("w:cols")
+    cols.set(qn("w:num"), str(int(layout.columns)))
+    cols.set(qn("w:space"), gap_twips)
+    _insert_after_margins(final, cols)
+    # Pictures wider than a column are scaled to the column width.
+    width_mm, _ = PAPER_SIZES_MM[layout.page_size]
+    column_mm = (width_mm - layout.margin_inside - layout.margin_outside
+                 - layout.column_gap_mm * (layout.columns - 1)) / layout.columns
+    limit = Mm(column_mm)
+    for shape in document.inline_shapes:
+        try:
+            if shape.width and shape.width > limit:
+                ratio = limit / shape.width
+                shape.height = int(shape.height * ratio)
+                shape.width = limit
+        except (AttributeError, TypeError, ZeroDivisionError):
+            continue
+
+
+def _insert_after_margins(sect, element) -> None:
+    margins = sect.find(qn("w:pgMar"))
+    if margins is not None:
+        margins.addnext(element)
+    else:
+        sect.append(element)
+
+
 def restyle(document, article: Article, layout: LayoutSettings) -> None:
     """Apply the journal template to the labelled paragraphs (journal mode)."""
     body, heading, indic = layout.body_font, layout.heading_font, layout.indic_font
@@ -368,6 +455,8 @@ def restyle(document, article: Article, layout: LayoutSettings) -> None:
     paragraphs = document.paragraphs
     alignments = {"left": WD_ALIGN_PARAGRAPH.LEFT, "center": WD_ALIGN_PARAGRAPH.CENTER,
                   "right": WD_ALIGN_PARAGRAPH.RIGHT, "justify": WD_ALIGN_PARAGRAPH.JUSTIFY}
+    title_align = WD_ALIGN_PARAGRAPH.LEFT if layout.title_alignment == "left" else WD_ALIGN_PARAGRAPH.CENTER
+    heading_rgb = _rgb(layout.heading_color)
 
     # Remove ignored paragraphs and empty spacing paragraphs, from the end so
     # the indexes of the earlier ones stay valid.
@@ -398,17 +487,17 @@ def restyle(document, article: Article, layout: LayoutSettings) -> None:
             fmt.space_after = Pt(layout.paragraph_space_after_pt)
 
         if label == "title":
-            size, font, bold, align = layout.title_pt, body, True, WD_ALIGN_PARAGRAPH.CENTER
+            size, font, bold, align = layout.title_pt, heading, True, title_align
             fmt.space_after = Pt(4)
             fmt.keep_with_next = True
         elif label == "subtitle":
-            size, italic, align = layout.subtitle_pt, True, WD_ALIGN_PARAGRAPH.CENTER
+            size, italic, align = layout.subtitle_pt, True, title_align
             fmt.space_after = Pt(4)
         elif label == "author":
-            size, align = layout.body_pt, WD_ALIGN_PARAGRAPH.CENTER
+            size, align = layout.body_pt, title_align
             fmt.space_before = Pt(6)
         elif label in ("orcid", "email", "institution"):
-            size, align = layout.abstract_pt, WD_ALIGN_PARAGRAPH.CENTER
+            size, align = layout.abstract_pt, title_align
             italic = label == "institution"
         elif label in ("abstract", "keywords"):
             size = layout.abstract_pt
@@ -417,7 +506,8 @@ def restyle(document, article: Article, layout: LayoutSettings) -> None:
             first_abstract = label == "abstract" and (last_front is None or labels.get(last_front) != "abstract")
             fmt.space_before = Pt(10 if first_abstract or label == "keywords" else 0)
             if label == "abstract" and p.text.strip().lower() in ("abstract", "summary"):
-                bold, align = True, WD_ALIGN_PARAGRAPH.CENTER
+                bold, align = True, title_align
+            _abstract_style(p, layout.abstract_style, label)
         elif label == "heading1":
             size, font, bold, align = layout.h1_pt, heading, True, WD_ALIGN_PARAGRAPH.LEFT
             fmt.space_before, fmt.space_after, fmt.keep_with_next = Pt(12), Pt(4), True
@@ -472,7 +562,8 @@ def restyle(document, article: Article, layout: LayoutSettings) -> None:
                 if italic is not None:
                     run.font.italic = italic
                 if label in ("title", "subtitle", "heading1", "heading2"):
-                    run.font.color.rgb = BLACK  # Word heading styles are often blue
+                    # The layout's heading colour (Word heading styles are often blue).
+                    run.font.color.rgb = heading_rgb
         if label in FRONT_LABELS:
             last_front = index
 
@@ -483,6 +574,7 @@ def restyle(document, article: Article, layout: LayoutSettings) -> None:
         lines.append("   ".join(dates))
     if article.doi:
         lines.append(f"DOI: https://doi.org/{article.doi}")
+    last_front_element = None
     if lines and last_front is not None:
         anchor = paragraphs[last_front]._p
         for text in reversed(lines):
@@ -493,8 +585,12 @@ def restyle(document, article: Article, layout: LayoutSettings) -> None:
             scripts = scripts_in(run.text or "")
             complex_font = script_font(sorted(scripts)[0], indic, layout.script_fonts) if scripts else None
             set_run_font(run, body, layout.ref_pt, indic, complex_font)
-            para.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            para.alignment = title_align
             para.paragraph_format.space_before = Pt(4)
+            last_front_element = new if last_front_element is None else last_front_element
+    split_after = last_front_element if last_front_element is not None else (
+        paragraphs[last_front]._p if last_front is not None else None)
+    apply_columns(document, layout, split_after)
 
 
 def apply_reviewed_blocks(document, article: Article) -> Article:
