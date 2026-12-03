@@ -31,8 +31,10 @@ jobs:
       - name: Tests
         env:
           QT_QPA_PLATFORM: offscreen
-        run: python -m pytest -q -p no:cacheprovider
-        continue-on-error: true
+        run: |
+          mkdir -p snapshots/png
+          python -m pytest -q -p no:cacheprovider -rf --tb=long > snapshots/png/pytest.txt 2>&1 || true
+          tail -5 snapshots/png/pytest.txt
       - name: Screenshots
         env:
           QT_QPA_PLATFORM: offscreen

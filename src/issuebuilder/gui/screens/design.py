@@ -25,8 +25,17 @@ from .layout import font_box
 
 
 def _swatch(colours: list[str]) -> QLabel:
-    cells = "".join(f"<td style='background:{c}; width:26px; height:12px'></td>" for c in colours)
-    label = QLabel(f"<table cellspacing='2'><tr>{cells}</tr></table>")
+    """Three small colour blocks showing a template's palette."""
+    from PySide6.QtGui import QPainter
+
+    pixmap = QPixmap(3 * 22 + 4, 14)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    for k, colour in enumerate(colours):
+        painter.fillRect(k * 24, 0, 22, 14, QColor(colour))
+    painter.end()
+    label = QLabel()
+    label.setPixmap(pixmap)
     return label
 
 
@@ -107,7 +116,7 @@ class DesignScreen(QWidget):
         self.page_buttons: dict[str, QToolButton] = {}
         for key, label in PAGES:
             button = QToolButton()
-            button.setText(label)
+            button.setText(label.replace("Article: ", "Article, "))
             button.setCheckable(True)
             button.clicked.connect(lambda _=False, k=key: self.show_page(k))
             self.page_group.addButton(button)
@@ -115,8 +124,8 @@ class DesignScreen(QWidget):
             page_row.addWidget(button)
         page_row.addStretch()
         self.refresh_button = QPushButton("Update preview")
+        self.refresh_button.setMinimumWidth(140)
         self.refresh_button.clicked.connect(self.update_preview)
-        page_row.addWidget(self.refresh_button)
         self.status = note("The preview is made by the real export, with the issue's first articles "
                            "(or sample articles when the issue has none).")
         self.picture = QLabel()
@@ -125,9 +134,12 @@ class DesignScreen(QWidget):
         picture_scroll.setWidgetResizable(True)
         picture_scroll.setWidget(self.picture)
         picture_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        status_row = QHBoxLayout()
+        status_row.addWidget(self.status, 1)
+        status_row.addWidget(self.refresh_button)
         right = QVBoxLayout()
         right.addLayout(page_row)
-        right.addWidget(self.status)
+        right.addLayout(status_row)
         right.addWidget(picture_scroll, 1)
 
         layout = QHBoxLayout(self)
