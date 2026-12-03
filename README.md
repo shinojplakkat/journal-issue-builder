@@ -68,6 +68,22 @@ Journal settings include five selectable page design systems, editable journal-l
 and custom primary/accent colours. The selected design is reflected in generated covers and in title, imprint,
 editorial board and contents pages; the layout preview includes front and back covers.
 
+## Templates, sign-in and references (0.10)
+
+- `settings/templates.py` defines three complete templates (Humanities Classic, Contemporary Research,
+  Two-column Research): palette, page size, typography, margins, headers, columns, cover style and sample
+  journal details. `apply_template()` applies the design and, unless details are kept, the sample details.
+- `cover/styles.py` draws the template covers: shapes and pictures with ReportLab, text boxes as small Word
+  pages rendered by LibreOffice (Unicode-safe); text that overflows its box is reported.
+- `preview.py` builds the Design-screen preview with the real export code on a temporary copy of the journal
+  and issue (the issue's first articles, or `sample_articles.py` when it has none).
+- Two-column text: `builder/word_layout.apply_columns()` closes a one-column section after the title block and
+  sets the rest of the article in a continuous two-column section.
+- `auth.py`: per-computer accounts (`users.json` in the user's application-data folder), PBKDF2 password
+  hashes, first sign-in `admin`/`admin` with forced change, one-time admin recovery code.
+- `references.py`: MLA 9 and APA 7 formatting, offline reading of references with no online record (marked
+  "Please check"), and detection of in-text citations in the other style. The style is set per journal.
+
 ## Data on disk
 
 ```

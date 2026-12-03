@@ -8,7 +8,7 @@ pytest.importorskip("PySide6")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QSettings  # noqa: E402
-from PySide6.QtWidgets import QApplication, QMessageBox, QTabWidget  # noqa: E402
+from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 from issuebuilder.gui import app as gui  # noqa: E402
 from issuebuilder.gui.common import ClickOnlyDoubleSpinBox  # noqa: E402
@@ -109,8 +109,10 @@ def test_window_and_screens(qapp, tmp_path, monkeypatch):
     monkeypatch.setattr("issuebuilder.gui.screens.layout.info", lambda *a, **k: None)
     layout_screen.restore_defaults_button.click()
     restored = issue.load().layout
-    assert restored.abstract_pt == 10
-    assert restored.footnote_pt == 9
+    from issuebuilder.settings.models import LayoutSettings
+    defaults = LayoutSettings.for_page_size(restored.page_size)   # the template's page size
+    assert restored.abstract_pt == defaults.abstract_pt
+    assert restored.footnote_pt == defaults.footnote_pt
     layout_screen.save()
     layout_screen.script_choice.setCurrentIndex(layout_screen.script_choice.findData("Malayalam"))
     layout_screen.script_font_choice.setCurrentText("Manjari")
