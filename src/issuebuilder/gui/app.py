@@ -28,6 +28,7 @@ from .screens.past_issues import PastIssuesScreen
 from .screens.review import ReviewScreen
 from .screens.statistics import StatisticsScreen
 from .screens.submissions import SubmissionsScreen
+from .screens.users import UsersScreen
 
 APP_NAME = "Journal Issue Builder"
 
@@ -158,7 +159,14 @@ class MainWindow(QMainWindow):
             ("Statistics", StatisticsScreen(self.state)),
             ("Books", BooksScreen(self.settings, self.state)),
         ]
+        if self.accounts is not None and self.user is not None and self.user.is_admin:
+            self.screens.append(("Users", UsersScreen(self.state, self.accounts, self.change_password)))
+        self.screens = [(title, screen) for title, screen in self.screens if self.permission(title) != "none"]
         for title, screen in self.screens:
+            if self.permission(title) == "view":
+                from .common import make_view_only
+
+                make_view_only(screen)
             self.tabs.addWidget(screen)
 
         navigation_panel = QWidget()
@@ -199,8 +207,25 @@ class MainWindow(QMainWindow):
 
         self.tabs.currentChanged.connect(self._tab_changed)
         self._tab_changed(self.tabs.currentIndex())
-        books_screen = self.screens[-1][1]
-        books_screen.book_changed.connect(self._book_changed)
+        books_screen = next((screen for name, screen in self.screens if name == "Books"), None)
+        if books_screen is not None:
+            books_screen.book_changed.connect(self._book_changed)
+        if self.permission("Issue") != "edit":
+            new_issue.setEnabled(False)
+
+    SCREEN_AREAS = {"Journal": "journal", "Submissions": "submissions", "Issue": "issues", "Review": "issues",
+                    "Design": "design", "Layout": "design", "Cover and print": "design", "Export": "export",
+                    "Offprints": "export", "Books": "export", "Past issues": "past", "Statistics": "statistics",
+                    "Users": "users"}
+
+    def permission(self, title_or_area: str) -> str:
+        """none, view or edit for a screen title or an area, for the signed-in user."""
+        area = self.SCREEN_AREAS.get(title_or_area, title_or_area)
+        if self.accounts is None or self.user is None:
+            return "edit"
+        if area == "users":
+            return "edit" if self.user.is_admin else "none"
+        return self.accounts.permission(self.user, area)
 
     def build_menus(self) -> None:
         file_menu = self.menuBar().addMenu("&File")
@@ -211,8 +236,11 @@ class MainWindow(QMainWindow):
             action.triggered.connect(slot)
             file_menu.addAction(action)
         file_menu.addSeparator()
-        for text, slot in (("Back up now", self.backup_now), ("Backup settings…", self.backup_settings),
-                           ("Restore a backup…", self.restore_backup)):
+        for text, slot, area in (("Back up now", self.backup_now, None),
+                                 ("Backup settings…", self.backup_settings, "backups"),
+                                 ("Restore a backup…", self.restore_backup, "backups")):
+            if area and self.permission(area) != "edit":
+                continue
             action = QAction(text, self)
             action.triggered.connect(slot)
             file_menu.addAction(action)
@@ -265,6 +293,8 @@ class MainWindow(QMainWindow):
         self.settings.setValue("journal_folder", str(folder))
         if self.user is not None:
             self.state.log("Signed in")
+        if not first_run:
+            self.check_version()
         if first_run and not self.state.journal.list_issues():
             from datetime import date
             issue = self.state.journal.create_issue(1, 1, "January", date.today().year + 1)
@@ -289,6 +319,8 @@ class MainWindow(QMainWindow):
         self.book_label.setText(title or "(no book selected)")
 
     def _tab_changed(self, index: int) -> None:
+        if not 0 <= index < len(self.screens):
+            return
         title = self.screens[index][0]
         on_books = title == "Books"
         self.issue_bar.setVisible(not on_books)
@@ -304,10 +336,15 @@ class MainWindow(QMainWindow):
 
     def open_past_issue(self, issue) -> None:
         self.state.open_issue(issue)
-        self.tabs.setCurrentIndex(self.tabs.indexOf(self._screen("Issue")))
+        self.go_to("Issue")
 
     def _screen(self, title: str):
-        return next(screen for name, screen in self.screens if name == title)
+        return next((screen for name, screen in self.screens if name == title), None)
+
+    def go_to(self, title: str) -> None:
+        screen = self._screen(title)
+        if screen is not None:
+            self.tabs.setCurrentIndex(self.tabs.indexOf(screen))
 
     def new_issue(self) -> None:
         journal = self.state.journal
@@ -327,7 +364,7 @@ class MainWindow(QMainWindow):
                 return
             self.state.open_issue(issue)
             self.state.log("New issue", issue.load().label)
-            self.tabs.setCurrentIndex(self.tabs.indexOf(self._screen("Issue")))
+            self.go_to("Issue")
 
     def new_journal(self) -> None:
         folder = QFileDialog.getExistingDirectory(self, "Choose an empty folder for the new journal")
@@ -345,7 +382,24 @@ class MainWindow(QMainWindow):
     def switch_journal(self, folder: Path) -> None:
         self.state.open_journal(folder)
         self.settings.setValue("journal_folder", str(folder))
+        self.check_version()
         self.tabs.setCurrentIndex(0)
+
+    def check_version(self) -> None:
+        """Warn about a journal saved by a newer version; back up before the
+        first use by a new version."""
+        from ..safety import check_program_version
+
+        if self.state.journal is None:
+            return
+        try:
+            kind, notes = check_program_version(self.state.journal, self.state.user_name)
+        except (OSError, ValueError):
+            return
+        if kind == "newer":
+            QMessageBox.warning(self, "Newer journal", "\n\n".join(notes))
+        elif notes:
+            self.statusBar().showMessage(" ".join(notes), 15000)
 
     def change_password(self) -> None:
         if self.accounts is None or self.user is None:
@@ -357,7 +411,10 @@ class MainWindow(QMainWindow):
         if self.accounts is None:
             error(self, "Users", "Sign-in is not active in this window.")
             return
-        UsersDialog(self.accounts, self).exec()
+        if any(name == "Users" for name, _ in self.screens):
+            self.go_to("Users")
+        else:
+            UsersDialog(self.accounts, self).exec()
 
     # ------------------------------------------------------------------ backups and log
 
@@ -374,6 +431,10 @@ class MainWindow(QMainWindow):
             error(self, "Backup", f"The backup could not be made: {problem}")
             return False
         QApplication.restoreOverrideCursor()
+        if target is None:
+            if not quiet:
+                QMessageBox.information(self, "Backup", "\n\n".join(notes))
+            return True
         if not quiet:
             QMessageBox.information(self, "Backup", "\n\n".join([f"Saved {target}"] + notes))
         elif any("not plugged in" in n for n in notes):

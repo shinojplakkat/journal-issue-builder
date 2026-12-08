@@ -23,4 +23,4 @@ Programs used but not included (installed separately by the user):
 | Program | Use | Licence | Source |
 |---|---|---|---|
 | LibreOffice | Converting and laying out Word/ODT articles | MPL-2.0 | https://www.libreoffice.org |
-| Ghostscript (optional) | Grayscale print files | AGPL-3.0 | https://www.ghostscript.com |
+| Ghostscript (optional; bundled in the Windows installer) | Grayscale print files, PDF/A, compression | AGPL-3.0 | https://www.ghostscript.com |

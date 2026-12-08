@@ -35,6 +35,22 @@ jobs:
         run: python -m pytest -v -p no:cacheprovider
       - name: Build program folder
         run: python packaging/build_app.py
+      - name: Bundle Ghostscript (PDF/A, grayscale, compression)
+        # AGPL, like this program. The Windows build keeps its resources inside
+        # the DLL, so the console program and the DLL are enough.
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          choco install ghostscript -y --no-progress
+          $exe = Get-ChildItem "$env:ProgramFiles\gs" -Recurse -Filter gswin64c.exe | Select-Object -First 1
+          if (-not $exe) { throw "Ghostscript was not found after installing it" }
+          $bin = "dist\JournalIssueBuilder\bin"
+          New-Item -ItemType Directory -Force -Path $bin | Out-Null
+          Copy-Item $exe.FullName $bin
+          Copy-Item (Join-Path $exe.DirectoryName "gsdll64.dll") $bin
+          $lib = Join-Path $exe.Directory.Parent.FullName "lib"
+          if (Test-Path $lib) { Copy-Item $lib "$bin\lib" -Recurse }
+          & "$bin\gswin64c.exe" --version
       - name: Self-test of the packaged program
         shell: pwsh
         timeout-minutes: 20

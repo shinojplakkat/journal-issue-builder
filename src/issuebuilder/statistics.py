@@ -185,6 +185,7 @@ def write_csv(stats: Statistics, target: Path) -> Path:
 # --------------------------------------------------------------------------- authors
 
 def _fold(text: str) -> str:
+    text = re.sub(r"(?<![\u0D00-\u0D7F])(ശ്രീമതി|ശ്രീ|ഡോ|പ്രൊഫ|പ്രൊ)\s*\.", " ", text)   # Smt., Shri, Dr., Prof.
     text = unicodedata.normalize("NFKD", text)
     text = "".join(c for c in text if not unicodedata.combining(c) or MALAYALAM.match(c))
     text = re.sub(r"\b(dr|prof|mr|mrs|ms|shri|smt|rev|fr|sr)\b\.?", " ", text.casefold())

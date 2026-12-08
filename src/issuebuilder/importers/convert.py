@@ -40,10 +40,27 @@ def clean_word_path(issue: IssueFolder, article_id: str) -> Path:
 
 
 def article_text_path(issue: IssueFolder, article: Article) -> Path:
-    """Editable working document for a Word article or a reconstructed PDF."""
+    """Editable working document for a Word article or a reconstructed PDF.
+
+    A missing working copy of a Word article (for example after restoring an
+    older backup that left the work folder out) is made again from the
+    original file, exactly as at import.
+    """
     if article.source_kind == "pdf" and article.extracted_file:
         return issue.path / article.extracted_file
-    return clean_word_path(issue, article.id)
+    clean = clean_word_path(issue, article.id)
+    original = issue.path / article.source_file if article.source_file else None
+    if not clean.is_file() and original is not None and original.is_file() and article.source_kind == "word":
+        work = issue.work / article.id
+        work.mkdir(parents=True, exist_ok=True)
+        docx_file = original
+        if original.suffix.lower() != ".docx":
+            converted = libreoffice.convert_one(original, "docx", work / "converted")
+            docx_file = work / "converted.docx"
+            shutil.move(str(converted), docx_file)
+            shutil.rmtree(work / "converted", ignore_errors=True)
+        clean_copy(docx_file, clean)
+    return clean
 
 
 def import_files(issue: IssueFolder, settings: IssueSettings, paths: list[Path],

@@ -212,7 +212,9 @@ class ExportScreen(QWidget):
             if settings.before_export:
                 progress("Backing up the journal")
                 try:
-                    _zip, notes = make_backup(journal, "before-export", settings, user)
+                    made, notes = make_backup(journal, "before-export", settings, user)
+                    if made is None:
+                        notes = []
                 except Exception as problem:   # a failed backup must not stop the export
                     notes = [f"The backup before export failed: {problem}"]
             result = run_export(journal, issue, progress, force=force)

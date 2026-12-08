@@ -37,6 +37,30 @@ def accounts_file() -> Path:
     return base / "JournalIssueBuilder" / "users.json"
 
 
+# --------------------------------------------------------------------------- roles
+
+NONE, VIEW, EDIT = "none", "view", "edit"
+LEVELS = {NONE: "No access", VIEW: "View only", EDIT: "View and change"}
+AREAS = {
+    "journal": "Journal details",
+    "submissions": "Submissions, peer review and letters",
+    "issues": "Issues, articles and review",
+    "design": "Design, layout and covers",
+    "export": "Export, offprints and books",
+    "past": "Past issues",
+    "statistics": "Statistics and authors",
+    "backups": "Backup settings and restore",
+}
+ADMIN_ROLE, EDITOR_ROLE, OFFICE_ROLE, VIEWER_ROLE = "Admin", "Editor", "Office staff", "Viewer"
+BUILT_IN_ROLES: dict[str, dict[str, str]] = {
+    ADMIN_ROLE: {area: EDIT for area in AREAS},
+    EDITOR_ROLE: {area: EDIT for area in AREAS},
+    OFFICE_ROLE: {"journal": VIEW, "submissions": EDIT, "issues": VIEW, "design": NONE, "export": NONE,
+                  "past": VIEW, "statistics": VIEW, "backups": NONE},
+    VIEWER_ROLE: {area: VIEW for area in AREAS} | {"backups": NONE},
+}
+
+
 def _hash(secret: str, salt: str) -> str:
     return hashlib.pbkdf2_hmac("sha256", secret.encode("utf-8"), bytes.fromhex(salt), ITERATIONS).hex()
 
@@ -48,6 +72,13 @@ class User:
     password_hash: str
     must_change: bool = False
     is_admin: bool = False
+    role: str = ""          # empty in files from 0.10/0.11: admin → Admin, others → Editor
+    full_name: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.role:
+            self.role = ADMIN_ROLE if self.is_admin else EDITOR_ROLE
+        self.is_admin = self.role == ADMIN_ROLE
 
     def check(self, password: str) -> bool:
         return hmac.compare_digest(self.password_hash, _hash(password, self.salt))
@@ -58,6 +89,7 @@ class Accounts:
     users: dict[str, User] = field(default_factory=dict)
     recovery_salt: str = ""
     recovery_hash: str = ""
+    roles: dict[str, dict[str, str]] = field(default_factory=dict)   # changed built-ins and own roles
     path: Path | None = None
 
     # ------------------------------------------------------------------ storage
@@ -68,7 +100,9 @@ class Accounts:
         accounts = cls(path=path)
         if path.is_file():
             data = json.loads(path.read_text(encoding="utf-8"))
-            accounts.users = {name: User(**values) for name, values in data.get("users", {}).items()}
+            accounts.users = {name: User(**{k: v for k, v in values.items() if k in User.__dataclass_fields__})
+                              for name, values in data.get("users", {}).items()}
+            accounts.roles = data.get("roles", {}) or {}
             accounts.recovery_salt = data.get("recovery_salt", "")
             accounts.recovery_hash = data.get("recovery_hash", "")
         if ADMIN not in accounts.users:
@@ -80,7 +114,8 @@ class Accounts:
         assert self.path is not None
         self.path.parent.mkdir(parents=True, exist_ok=True)
         data = {"users": {name: asdict(user) for name, user in self.users.items()},
-                "recovery_salt": self.recovery_salt, "recovery_hash": self.recovery_hash}
+                "recovery_salt": self.recovery_salt, "recovery_hash": self.recovery_hash,
+                "roles": self.roles}
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
         os.replace(tmp, self.path)
@@ -98,7 +133,7 @@ class Accounts:
         if password.lower() in ("admin", "password", "123456"):
             raise ValueError("Choose a less obvious password.")
         user = self.users[name]
-        replaced = _new_user(name, password, is_admin=user.is_admin)
+        replaced = _new_user(name, password, role=user.role, full_name=user.full_name)
         self.users[name] = replaced
         code = None
         if user.is_admin and not self.recovery_hash:
@@ -123,7 +158,61 @@ class Accounts:
         code = self.set_password(ADMIN, new_password)  # makes a fresh code
         return code or self.new_recovery_code()
 
-    def add_user(self, name: str, password: str) -> None:
+    # ------------------------------------------------------------------ roles
+
+    def role_names(self) -> list[str]:
+        own = [r for r in self.roles if r not in BUILT_IN_ROLES]
+        return list(BUILT_IN_ROLES) + sorted(own)
+
+    def role_permissions(self, role: str) -> dict[str, str]:
+        if role == ADMIN_ROLE:
+            return dict(BUILT_IN_ROLES[ADMIN_ROLE])
+        base = dict(BUILT_IN_ROLES.get(role, {area: NONE for area in AREAS}))
+        base.update({k: v for k, v in self.roles.get(role, {}).items() if k in AREAS and v in LEVELS})
+        return base
+
+    def permission(self, user: User | None, area: str) -> str:
+        """NONE, VIEW or EDIT. No user (sign-in off) means full access."""
+        if user is None:
+            return EDIT
+        return self.role_permissions(user.role).get(area, NONE)
+
+    def set_role_permissions(self, role: str, permissions: dict[str, str]) -> None:
+        if role == ADMIN_ROLE:
+            raise ValueError("The Admin role always has every permission.")
+        self.roles[role] = {k: v for k, v in permissions.items() if k in AREAS and v in LEVELS}
+        self.save()
+
+    def add_role(self, name: str, copy_from: str = VIEWER_ROLE) -> str:
+        name = " ".join(name.split())
+        if not name:
+            raise ValueError("Type a name for the role.")
+        if name.casefold() in {r.casefold() for r in self.role_names()}:
+            raise ValueError(f"The role '{name}' already exists.")
+        self.roles[name] = self.role_permissions(copy_from)
+        self.save()
+        return name
+
+    def remove_role(self, name: str) -> None:
+        if name in BUILT_IN_ROLES:
+            raise ValueError("The built-in roles cannot be removed.")
+        used = [u.name for u in self.users.values() if u.role == name]
+        if used:
+            raise ValueError(f"The role is still given to: {', '.join(used)}. Give them another role first.")
+        self.roles.pop(name, None)
+        self.save()
+
+    def set_user_role(self, name: str, role: str) -> None:
+        if role not in self.role_names():
+            raise ValueError(f"There is no role '{role}'.")
+        if name == ADMIN and role != ADMIN_ROLE:
+            raise ValueError("The admin account always keeps the Admin role.")
+        user = self.users[name]
+        user.role = role
+        user.is_admin = role == ADMIN_ROLE
+        self.save()
+
+    def add_user(self, name: str, password: str, role: str = EDITOR_ROLE, full_name: str = "") -> None:
         name = name.strip().lower()
         if not name or not name.replace(".", "").replace("_", "").replace("-", "").isalnum():
             raise ValueError("Use letters, digits, dot, dash or underscore for the user name.")
@@ -131,7 +220,9 @@ class Accounts:
             raise ValueError(f"The user '{name}' already exists.")
         if len(password) < MIN_PASSWORD:
             raise ValueError(f"The password must have at least {MIN_PASSWORD} characters.")
-        self.users[name] = _new_user(name, password, must_change=True)
+        if role not in self.role_names():
+            raise ValueError(f"There is no role '{role}'.")
+        self.users[name] = _new_user(name, password, must_change=True, role=role, full_name=full_name)
         self.save()
 
     def remove_user(self, name: str) -> None:
@@ -145,11 +236,12 @@ class Accounts:
         if len(temporary) < MIN_PASSWORD:
             raise ValueError(f"The password must have at least {MIN_PASSWORD} characters.")
         user = self.users[name]
-        self.users[name] = _new_user(name, temporary, must_change=True, is_admin=user.is_admin)
+        self.users[name] = _new_user(name, temporary, must_change=True, role=user.role, full_name=user.full_name)
         self.save()
 
 
-def _new_user(name: str, password: str, *, must_change: bool = False, is_admin: bool = False) -> User:
+def _new_user(name: str, password: str, *, must_change: bool = False, is_admin: bool = False,
+              role: str = "", full_name: str = "") -> User:
     salt = secrets.token_hex(16)
-    return User(name=name, salt=salt, password_hash=_hash(password, salt),
-                must_change=must_change, is_admin=is_admin)
+    return User(name=name, salt=salt, password_hash=_hash(password, salt), must_change=must_change,
+                is_admin=is_admin, role=role or (ADMIN_ROLE if is_admin else EDITOR_ROLE), full_name=full_name)

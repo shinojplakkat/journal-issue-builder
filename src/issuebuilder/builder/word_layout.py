@@ -567,30 +567,305 @@ def restyle(document, article: Article, layout: LayoutSettings) -> None:
         if label in FRONT_LABELS:
             last_front = index
 
-    # Dates and DOI under the title block (blueprint M6).
+    front = {}
+    for index, p in kept:
+        label = labels.get(index, "body")
+        if label in FRONT_LABELS and p._p.getparent() is not None:
+            front.setdefault(label, []).append(p._p)
+    split_after = first_page(document, article, layout, front, last_front, paragraphs)
+    apply_columns(document, layout, split_after)
+
+
+# --------------------------------------------------------------------------- article first page
+
+FIRST_PAGE_DESIGNS = {
+    "classic": "Classic: centred title, authors and abstract",
+    "modern": "Modern: everything at the left, a coloured rule under the title",
+    "boxed": "Boxed: the abstract and keywords in a shaded box",
+    "ruled": "Ruled: centred, with rules above and below the abstract",
+    "compact": "Compact: small and dense, authors on one line",
+}
+AUTHOR_PLACEMENTS = {"below_title": "Below the title", "left_column": "In a column at the left of the abstract"}
+
+
+def _border(p_element, sides=("bottom",), colour="8A8A8A", size=4, space=4) -> None:
+    ppr = p_element.get_or_add_pPr()
+    for old in ppr.findall(qn("w:pBdr")):
+        ppr.remove(old)
+    borders = OxmlElement("w:pBdr")
+    for side in sides:
+        edge = OxmlElement(f"w:{side}")
+        edge.set(qn("w:val"), "single")
+        edge.set(qn("w:sz"), str(size))
+        edge.set(qn("w:space"), str(space))
+        edge.set(qn("w:color"), colour)
+        borders.append(edge)
+    ppr.append(borders)
+
+
+def _shade(p_element, fill="EEF2F6") -> None:
+    ppr = p_element.get_or_add_pPr()
+    for old in ppr.findall(qn("w:shd")):
+        ppr.remove(old)
+    shd = OxmlElement("w:shd")
+    shd.set(qn("w:val"), "clear")
+    shd.set(qn("w:color"), "auto")
+    shd.set(qn("w:fill"), fill)
+    ppr.append(shd)
+
+
+def _new_paragraph(after, parent, pieces, layout: LayoutSettings, size: float, align, *, bold=False,
+                   before_pt: float = 0, after_pt: float = 0):
+    """A new paragraph after the element `after`; pieces are (text, italic)."""
+    element = OxmlElement("w:p")
+    after.addnext(element)
+    para = Paragraph(element, parent)
+    for text, italic in pieces:
+        run = para.add_run(text)
+        scripts = scripts_in(text)
+        complex_font = script_font(sorted(scripts)[0], layout.indic_font, layout.script_fonts) if scripts else None
+        set_run_font(run, layout.body_font, size, layout.indic_font, complex_font)
+        run.font.italic = italic or None
+        if bold:
+            run.font.bold = True
+    para.alignment = align
+    para.paragraph_format.space_before = Pt(before_pt)
+    para.paragraph_format.space_after = Pt(after_pt)
+    return element
+
+
+def _align(elements, align) -> None:
+    for element in elements:
+        ppr = element.get_or_add_pPr()
+        for old in ppr.findall(qn("w:jc")):
+            ppr.remove(old)
+        jc = OxmlElement("w:jc")
+        jc.set(qn("w:val"), {WD_ALIGN_PARAGRAPH.LEFT: "left", WD_ALIGN_PARAGRAPH.CENTER: "center",
+                             WD_ALIGN_PARAGRAPH.JUSTIFY: "both"}.get(align, "left"))
+        ppr.append(jc)
+
+
+def _indent(elements, left_mm: float = 0, right_mm: float = 0) -> None:
+    for element in elements:
+        ppr = element.get_or_add_pPr()
+        for old in ppr.findall(qn("w:ind")):
+            ppr.remove(old)
+        ind = OxmlElement("w:ind")
+        ind.set(qn("w:left"), str(int(left_mm * 56.7)))
+        ind.set(qn("w:right"), str(int(right_mm * 56.7)))
+        ppr.append(ind)
+
+
+def _font_size(elements, size: float) -> None:
+    for element in elements:
+        for rpr in element.iter(qn("w:rPr")):
+            for tag in ("w:sz", "w:szCs"):
+                for old in rpr.findall(qn(tag)):
+                    rpr.remove(old)
+                el = OxmlElement(tag)
+                el.set(qn("w:val"), str(int(round(size * 2))))
+                rpr.append(el)
+
+
+def first_page(document, article: Article, layout: LayoutSettings, front: dict, last_front, paragraphs):
+    """Arrange the title block of the article's first page.
+
+    Hides the details switched off, adds the dates, DOI and "How to cite"
+    lines, applies the chosen design and, if asked, moves the authors into a
+    column at the left of the abstract. Returns the element after which the
+    full-width part ends (for two-column articles).
+    """
+
+    design = layout.first_page_design if layout.first_page_design in FIRST_PAGE_DESIGNS else "classic"
+    hide = {"institution": not layout.show_affiliations, "orcid": not layout.show_orcid,
+            "email": not layout.show_email, "abstract": not layout.show_abstract,
+            "keywords": not layout.show_keywords}
+    for label, hidden in hide.items():
+        if hidden:
+            for element in front.pop(label, []):
+                if element.getparent() is not None:
+                    element.getparent().remove(element)
+    order = [el for label in FRONT_LABELS for el in front.get(label, [])]
+    if not order:
+        return None
+    parent = paragraphs[0]._parent
+    body = document.element.body
+    # Elements in document order.
+    position = {el: i for i, el in enumerate(body.iterchildren())}
+    order = sorted((el for el in order if el in position), key=position.get)
+    if not order:
+        return None
+    last = order[-1]
+    centre = WD_ALIGN_PARAGRAPH.CENTER
+    left = WD_ALIGN_PARAGRAPH.LEFT
+    block_align = left if design in ("modern", "compact") or layout.title_alignment == "left" else centre
+
+    # Dates and DOI (blueprint M6), then "How to cite".
+    info = []
+    dates = [f"{k.capitalize()}: {v}" for k, v in article.dates.items() if v] if layout.show_dates else []
+    anchor = last
     lines = []
-    dates = [f"{k.capitalize()}: {v}" for k, v in article.dates.items() if v]
     if dates:
         lines.append("   ".join(dates))
-    if article.doi:
+    if article.doi and layout.show_doi:
         lines.append(f"DOI: https://doi.org/{article.doi}")
-    last_front_element = None
-    if lines and last_front is not None:
-        anchor = paragraphs[last_front]._p
-        for text in reversed(lines):
-            new = OxmlElement("w:p")
-            anchor.addnext(new)
-            para = Paragraph(new, paragraphs[last_front]._parent)
-            run = para.add_run(text)
-            scripts = scripts_in(run.text or "")
-            complex_font = script_font(sorted(scripts)[0], indic, layout.script_fonts) if scripts else None
-            set_run_font(run, body, layout.ref_pt, indic, complex_font)
-            para.alignment = title_align
-            para.paragraph_format.space_before = Pt(4)
-            last_front_element = new if last_front_element is None else last_front_element
-    split_after = last_front_element if last_front_element is not None else (
-        paragraphs[last_front]._p if last_front is not None else None)
-    apply_columns(document, layout, split_after)
+    info_anchor = last
+    for text in lines:
+        info_anchor = _new_paragraph(info_anchor, parent, [(text, False)], layout, layout.ref_pt, block_align,
+                                     before_pt=4)
+        info.append(info_anchor)
+    if info:
+        anchor = info[-1]
+
+    cite = []
+    pieces = getattr(article, "cite_pieces", None) or {}
+    styles = []
+    if layout.cite_mla and pieces.get("mla"):
+        styles.append(("MLA", pieces["mla"]))
+    if layout.cite_apa and pieces.get("apa"):
+        styles.append(("APA", pieces["apa"]))
+    if styles:
+        cite_anchor = anchor
+        cite_anchor = _new_paragraph(cite_anchor, parent, [("How to cite this article", False)], layout,
+                                     layout.ref_pt, WD_ALIGN_PARAGRAPH.LEFT, bold=True, before_pt=8)
+        cite.append(cite_anchor)
+        for name, style_pieces in styles:
+            label = [(f"{name}: ", False)] if len(styles) > 1 else []
+            cite_anchor = _new_paragraph(cite_anchor, parent, label + style_pieces, layout, layout.ref_pt,
+                                         WD_ALIGN_PARAGRAPH.LEFT, before_pt=1)
+            cite.append(cite_anchor)
+        anchor = cite_anchor
+
+    title_part = front.get("title", []) + front.get("subtitle", [])
+    authors = front.get("author", [])
+    details = front.get("institution", []) + front.get("orcid", []) + front.get("email", [])
+    summary = front.get("abstract", []) + front.get("keywords", [])
+    accent = (layout.heading_color or "#17324D").lstrip("#").upper()
+
+    # ---------------------------------------------------------------- designs
+    if design == "modern":
+        _align(title_part + authors + details + info, left)
+        if title_part:
+            _border(title_part[-1], ("bottom",), accent, 12, 6)
+        _indent(summary)
+    elif design == "boxed":
+        for el in summary:
+            _shade(el)
+        if summary:
+            _border(summary[0], ("top", "left", "right") if len(summary) > 1 else ("top", "left", "right", "bottom"),
+                    "B8C4D0", 4, 4)
+            for el in summary[1:-1]:
+                _border(el, ("left", "right"), "B8C4D0", 4, 4)
+            if len(summary) > 1:
+                _border(summary[-1], ("left", "right", "bottom"), "B8C4D0", 4, 4)
+        _indent(summary, 2, 2)
+    elif design == "ruled":
+        if summary:
+            _border(summary[0], ("top",), "6B6B6B", 6, 6)
+            _border(summary[-1], ("bottom",), "6B6B6B", 6, 6)
+            for el in summary[1:-1]:
+                ppr = el.get_or_add_pPr()
+                for old in ppr.findall(qn("w:pBdr")):
+                    ppr.remove(old)
+        _indent(summary, 8, 8)
+    elif design == "compact":
+        _align(title_part + authors + details + info, left)
+        _font_size(details, max(7.0, layout.abstract_pt - 1))
+        _font_size(summary, max(7.0, layout.abstract_pt - 0.5))
+        _indent(summary)
+        if authors and len(authors) > 1:
+            # Several author lines become one line: "A, B and C".
+            names = [Paragraph(el, parent).text.strip() for el in authors]
+            joined = ", ".join(names[:-1]) + " and " + names[-1]
+            first = Paragraph(authors[0], parent)
+            for run in first.runs[1:]:
+                run._r.getparent().remove(run._r)
+            if first.runs:
+                first.runs[0].text = joined
+            for el in authors[1:]:
+                if el.getparent() is not None:
+                    el.getparent().remove(el)
+            authors = authors[:1]
+        if summary:
+            _border(summary[-1], ("bottom",), "8A8A8A", 4, 6)
+    # classic: as laid out by restyle.
+
+    if cite:
+        _font_size(cite, max(7.0, layout.ref_pt - 0.5))
+
+    # ---------------------------------------------------------------- authors at the left
+    end = anchor
+    if layout.authors_placement == "left_column" and (authors or details) and (summary or cite):
+        side = [el for el in authors + details + info if el.getparent() is not None]
+        main = [el for el in summary + cite if el.getparent() is not None]
+        side.sort(key=lambda el: position.get(el, 10 ** 6))
+        first_moved = min(side + main, key=lambda el: position.get(el, 10 ** 6))
+        table = document.add_table(rows=1, cols=2)._tbl
+        first_moved.addprevious(table)
+        _plain_table(table, layout, 0.34)
+        cells = table.findall(qn("w:tr"))[0].findall(qn("w:tc"))
+        for cell, elements in zip(cells, (side, main)):
+            for old in cell.findall(qn("w:p")):
+                cell.remove(old)
+            for el in elements:
+                cell.append(el)
+        _align(side + main, left)
+        _indent(main)
+        for el in side:
+            ppr = el.get_or_add_pPr()
+            for old in ppr.findall(qn("w:pBdr")) + ppr.findall(qn("w:spacing")):
+                ppr.remove(old)
+            spacing = OxmlElement("w:spacing")
+            spacing.set(qn("w:before"), "0")
+            spacing.set(qn("w:after"), "60")
+            ppr.append(spacing)
+        _font_size([el for el in side if el not in authors], max(7.0, layout.abstract_pt - 1))
+        spacer = OxmlElement("w:p")
+        table.addnext(spacer)
+        end = spacer
+    return end
+
+
+def _plain_table(table, layout: LayoutSettings, left_share: float) -> None:
+    """A borderless two-column table across the text width."""
+    width_mm = text_width_mm(layout)
+    tbl_pr = table.find(qn("w:tblPr"))
+    if tbl_pr is None:
+        tbl_pr = OxmlElement("w:tblPr")
+        table.insert(0, tbl_pr)
+    for tag in ("w:tblStyle", "w:tblBorders", "w:tblW", "w:tblLayout"):
+        for old in tbl_pr.findall(qn(tag)):
+            tbl_pr.remove(old)
+    width = OxmlElement("w:tblW")
+    width.set(qn("w:w"), str(int(width_mm * 56.7)))
+    width.set(qn("w:type"), "dxa")
+    tbl_pr.append(width)
+    fixed = OxmlElement("w:tblLayout")
+    fixed.set(qn("w:type"), "fixed")
+    tbl_pr.append(fixed)
+    borders = OxmlElement("w:tblBorders")
+    for side in ("top", "left", "bottom", "right", "insideH", "insideV"):
+        edge = OxmlElement(f"w:{side}")
+        edge.set(qn("w:val"), "nil")
+        borders.append(edge)
+    tbl_pr.append(borders)
+    left_w = int(width_mm * left_share * 56.7)
+    right_w = int(width_mm * 56.7) - left_w
+    grid = table.find(qn("w:tblGrid"))
+    if grid is not None:
+        for col, w in zip(grid.findall(qn("w:gridCol")), (left_w, right_w)):
+            col.set(qn("w:w"), str(w))
+    for cell, w in zip(table.iter(qn("w:tc")), (left_w, right_w)):
+        tc_pr = cell.find(qn("w:tcPr"))
+        if tc_pr is None:
+            tc_pr = OxmlElement("w:tcPr")
+            cell.insert(0, tc_pr)
+        for old in tc_pr.findall(qn("w:tcW")):
+            tc_pr.remove(old)
+        tcw = OxmlElement("w:tcW")
+        tcw.set(qn("w:w"), str(w))
+        tcw.set(qn("w:type"), "dxa")
+        tc_pr.append(tcw)
 
 
 def apply_reviewed_blocks(document, article: Article) -> Article:

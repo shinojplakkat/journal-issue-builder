@@ -25,7 +25,15 @@ from pathlib import Path
 from .settings.load_save import JournalFolder, read_json, write_json
 
 KEEP = 50
-SKIP_DIRS = {"work", "output", "removed", "__pycache__", "backups", "_preview"}
+# Rebuildable files are left out; the exported PDFs (output/) are kept, except
+# the large print-shop files in output/print, so published issues are archived.
+# The work folder keeps each article's working copy (clean.docx, the text
+# taken from a PDF, the OCR copy), which the editor may have corrected, so it
+# is kept; only its rebuildable layout files are left out.
+SKIP_DIRS = {"removed", "__pycache__", "backups", "_preview", "print", "history_tmp",
+             "_layout", "_cover", "_matter", "_spine", "_preview", "pdf"}
+SKIP_FILES = {"article.pdf", "article.key"}
+NOT_FINGERPRINTED = {"activity_log.jsonl"}
 HISTORY_KEEP = 30
 
 
@@ -45,6 +53,7 @@ class BackupSettings:
     before_export: bool = True
     keep: int = KEEP
     last_backup: str = ""
+    fingerprints: dict[str, str] = field(default_factory=dict)   # journal folder -> state at last backup
     pending_pen_drive: list[str] = field(default_factory=list)   # copies waiting for the pen drive
 
     @classmethod
@@ -67,12 +76,54 @@ def backup_folder(journal: JournalFolder, settings: BackupSettings) -> Path:
 
 # --------------------------------------------------------------------------- backups
 
+def _included(journal: JournalFolder, folder: Path):
+    """Files that go into a backup, as (path, name in the zip)."""
+    root = journal.root
+    for dirpath, dirnames, filenames in os.walk(root):
+        here = Path(dirpath)
+        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS
+                             and (here / d).resolve() != folder.resolve())
+        for name in sorted(filenames):
+            path = here / name
+            if path.suffix == ".tmp" or name.startswith("journal-backup_") or name in SKIP_FILES:
+                continue
+            yield path, path.relative_to(root).as_posix()
+
+
+def fingerprint(journal: JournalFolder, settings: BackupSettings) -> str:
+    """Names, sizes and times of the files a backup would hold."""
+    import hashlib
+
+    digest = hashlib.sha1()
+    for path, name in _included(journal, backup_folder(journal, settings)):
+        if name in NOT_FINGERPRINTED:
+            continue
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        digest.update(f"{name}|{stat.st_size}|{stat.st_mtime_ns}\n".encode("utf-8", "replace"))
+    return digest.hexdigest()
+
+
+def backups_size(journal: JournalFolder, settings: BackupSettings | None = None) -> int:
+    return sum(p.stat().st_size for p in list_backups(journal, settings))
+
+
 def make_backup(journal: JournalFolder, reason: str = "manual", settings: BackupSettings | None = None,
-                user: str = "") -> tuple[Path, list[str]]:
-    """Zip the journal; copy to the pen drive if present. Returns (zip, notes)."""
+                user: str = "") -> tuple[Path | None, list[str]]:
+    """Zip the journal; copy to the pen drive if present. Returns (zip, notes).
+
+    Automatic backups (any reason but "manual") are skipped when nothing has
+    changed since the last backup; then the zip is None.
+    """
     settings = settings or BackupSettings.load()
     notes: list[str] = []
     folder = backup_folder(journal, settings)
+    state = fingerprint(journal, settings)
+    key = str(journal.root.resolve())
+    if reason != "manual" and settings.fingerprints.get(key) == state and list_backups(journal, settings):
+        return None, ["Nothing has changed since the last backup, so no new copy was made."]
     folder.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
     target = folder / f"journal-backup_{stamp}_{reason}.zip"
@@ -80,18 +131,11 @@ def make_backup(journal: JournalFolder, reason: str = "manual", settings: Backup
     while target.exists():
         target = folder / f"journal-backup_{stamp}-{count}_{reason}.zip"
         count += 1
-    root = journal.root
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
-        for dirpath, dirnames, filenames in os.walk(root):
-            here = Path(dirpath)
-            # Leave out rebuildable files, the backups themselves and anything outside.
-            dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS
-                           and (here / d).resolve() != folder.resolve()]
-            for name in filenames:
-                path = here / name
-                if path.suffix == ".tmp" or path.resolve() == target.resolve():
-                    continue
-                archive.write(path, path.relative_to(root).as_posix())
+        for path, name in _included(journal, folder):
+            if path.resolve() != target.resolve():
+                archive.write(path, name)
+    settings.fingerprints[key] = state
     settings.last_backup = datetime.now().isoformat(timespec="seconds")
 
     if settings.pen_drive:
@@ -161,14 +205,56 @@ def restore_backup(archive: Path, target_root: Path) -> Path:
         raise FileExistsError("Choose an empty folder to restore into; the current journal is not overwritten.")
     target_root.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(archive) as zf:
+        base = target_root.resolve()
         for member in zf.namelist():
             destination = (target_root / member).resolve()
-            if not str(destination).startswith(str(target_root.resolve())):
+            if destination != base and not destination.is_relative_to(base):
                 raise ValueError("The backup contains an unsafe path and was not restored.")
         zf.extractall(target_root)
     if not (target_root / "journal.json").is_file():
         raise ValueError("This zip file is not a journal backup.")
     return target_root
+
+
+# --------------------------------------------------------------------------- program versions
+
+def _version_tuple(text: str) -> tuple[int, ...]:
+    parts = []
+    for piece in (text or "0").split("."):
+        digits = "".join(c for c in piece if c.isdigit())
+        parts.append(int(digits or 0))
+    return tuple(parts)
+
+
+def check_program_version(journal: JournalFolder, user: str = "") -> tuple[str, list[str]]:
+    """Compare the journal with this program.
+
+    Returns ("newer", notes) when a newer version saved the journal (opening it
+    here and saving can lose that version's settings), ("upgraded", notes) the
+    first time this version opens a journal from an older one (a backup is made
+    first and the journal is marked), or ("same", []).
+    """
+    from . import __version__
+
+    settings = journal.load_journal()
+    saved = settings.saved_with_version
+    if saved and _version_tuple(saved) > _version_tuple(__version__):
+        return "newer", [f"This journal was last saved by version {saved}, newer than this program "
+                         f"({__version__}). Settings added in the newer version can be lost if you save here. "
+                         "Install the newer version, or open the journal only to look."]
+    if saved == __version__:
+        return "same", []
+    notes: list[str] = []
+    try:
+        target, backup_notes = make_backup(journal, "before-upgrade", user=user)
+        if target is not None:
+            notes.append(f"Before this version first used the journal, a backup was made: {target.name}.")
+        notes += [n for n in backup_notes if "pen drive" in n]
+    except Exception as problem:   # never block opening the journal
+        notes.append(f"The backup before the upgrade could not be made: {problem}")
+    journal.save_journal(settings)
+    log(journal, user, "Opened with a new program version", f"{saved or 'older'} → {__version__}")
+    return "upgraded", notes
 
 
 # --------------------------------------------------------------------------- activity log

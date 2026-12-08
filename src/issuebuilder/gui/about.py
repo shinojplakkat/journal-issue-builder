@@ -6,6 +6,8 @@ from .. import __version__
 
 
 RELEASES = [
+    ("0.12.0", "Users and roles, article first-page designs, six covers, spine settings, safer upgrades",
+     "Users screen with Admin, Editor, Office staff, Viewer and own roles; five article first-page designs with tick boxes and How to cite in MLA/APA; small page logo; six cover designs and spine settings with a live preview; backup before a new version first opens a journal; backups keep working copies and exported PDFs; blind-copy, legacy-cover, landscape-table and rebuild fixes; Ghostscript in the Windows installer."),
     ("0.11.0", "Submissions, peer review, indexing files, backups, Malayalam headers",
      "Submission register with double-blind peer review, plagiarism and proof records and letters; Zenodo, DOAJ, CSV, RIS, BibTeX and JATS files with each export; automatic backups to a folder and a pen drive (50 kept); activity log for the admin; earlier versions of article details; Malayalam running headers and analyser rules; alt text, PDF language and PDF/A fallbacks; wide and landscape tables; statistics, author list and volume author index; fill details from DOI or ORCID."),
     ("0.10.0", "Complete journal templates, sign-in, APA/MLA references, cleaner screens",

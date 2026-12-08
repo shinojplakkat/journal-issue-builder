@@ -92,6 +92,9 @@ class JournalFolder:
         return JournalSettings.from_dict(read_json(self.journal_file))
 
     def save_journal(self, journal: JournalSettings) -> None:
+        from .. import __version__
+
+        journal.saved_with_version = __version__
         write_json(self.journal_file, journal.to_dict())
 
     def logo_path(self, journal: JournalSettings) -> Path | None:

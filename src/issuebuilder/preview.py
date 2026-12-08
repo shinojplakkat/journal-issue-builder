@@ -21,8 +21,8 @@ from .outputs.interior import build_interior
 from .sample_articles import write_samples
 from .settings.load_save import IssueFolder, JournalFolder, read_json, write_json
 
-PAGES = [("front_cover", "Front cover"), ("title_page", "Title page"), ("contents", "Contents"),
-         ("article_first", "Article: first page"), ("article_next", "Article: next page"),
+PAGES = [("front_cover", "Front cover"), ("spread", "Whole cover with spine"), ("title_page", "Title page"),
+         ("contents", "Contents"), ("article_first", "Article: first page"), ("article_next", "Article: next page"),
          ("back_cover", "Back cover")]
 
 
@@ -38,7 +38,7 @@ def _fingerprint(journal_folder: JournalFolder, issue_folder: IssueFolder, ids: 
         f = issue_folder.article_file(article_id)
         if f.is_file():
             digest.update(f.read_bytes())
-    digest.update(b"preview-1")
+    digest.update(b"preview-2")
     return digest.hexdigest()
 
 
@@ -54,6 +54,34 @@ def _render(pdf_path: Path, index: int, width_px: int) -> bytes:
         return buffer.getvalue()
     finally:
         pdf.close()
+
+
+def _spread(journal: JournalFolder, settings, covers, interior_pages: int, work: Path, width_px: int) -> bytes:
+    """Back cover | spine | front cover, side by side, as on the printed wrap."""
+    from PIL import Image
+
+    from .cover.spine import wrap_size
+    from .cover.wrap import physical, spine_pdf
+    from .settings.defaults import PAPER_SIZES_MM
+
+    w_mm, h_mm = PAPER_SIZES_MM[settings.layout.page_size]
+    size = wrap_size(settings.layout.page_size, max(4, interior_pages), physical(settings), trimmed=True)
+    spine_mm = max(size.spine_mm, 3.0)
+    spine, _notes = spine_pdf(journal.load_journal(), settings, h_mm, spine_mm, work / "_spine", covers.logo,
+                              size.spine_text_allowed)
+    half = max(200, width_px // 2)
+    pictures = []
+    for path, px in ((covers.back, half), (spine, max(6, int(half * spine_mm / w_mm))), (covers.front, half)):
+        pictures.append(Image.open(io.BytesIO(_render(path, 0, px))).convert("RGB"))
+    height = max(p.height for p in pictures)
+    sheet = Image.new("RGB", (sum(p.width for p in pictures), height), "white")
+    x = 0
+    for picture in pictures:
+        sheet.paste(picture.resize((picture.width, height)), (x, 0))
+        x += picture.width
+    buffer = io.BytesIO()
+    sheet.save(buffer, "PNG")
+    return buffer.getvalue()
 
 
 def build_preview(journal_folder: JournalFolder, issue_folder: IssueFolder, work: Path,
@@ -133,6 +161,10 @@ def build_preview(journal_folder: JournalFolder, issue_folder: IssueFolder, work
             images[name] = _render(target, 0, width_px)
         del specs
     images["back_cover"] = _render(covers.back, 0, width_px)
+    try:
+        images["spread"] = _spread(journal, issue_settings, covers, len(plan.pages), work, width_px)
+    except Exception:
+        pass
 
     shutil.rmtree(cache, ignore_errors=True)
     cache.mkdir(parents=True)

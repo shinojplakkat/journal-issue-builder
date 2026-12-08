@@ -279,7 +279,7 @@ class CoverPrintScreen(QWidget):
         self.live_cover_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.live_cover_preview.setStyleSheet("border: 1px solid #94a3b8; background: #ffffff;")
         self.spine_text = QLineEdit()
-        self.spine_text.setPlaceholderText("Automatic: short title • volume, issue • year")
+        self.spine_text.setPlaceholderText("Automatic: as chosen on the Design screen (Spine)")
         self.offprint_line = QCheckBox("Offprints: add an 'OFFPRINT' band with the author names on the cover")
         self.logo_position = combo([("top_left", "Top left"), ("top_right", "Top right"),
                                     ("middle", "Middle"), ("watermark", "Watermark")])

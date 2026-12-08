@@ -31,8 +31,9 @@ class BackupSettingsDialog(QDialog):
         self.resize(640, 320)
         self.settings = BackupSettings.load()
         form = QFormLayout(self)
-        form.addRow(note("A backup is a zip of the whole journal folder (details, issues, articles, submissions). "
-                         "Exported PDFs are left out because they can be made again."))
+        form.addRow(note("A backup is a zip of the whole journal folder: details, issues, articles, submissions and "
+                         "the exported PDFs (the print-shop files are left out). Automatic backups are skipped when "
+                         "nothing has changed."))
         self.folder = QLineEdit(self.settings.folder)
         self.folder.setPlaceholderText(str(backup_folder(journal, BackupSettings())) + "  (default)")
         self.pen = QLineEdit(self.settings.pen_drive)
@@ -50,6 +51,11 @@ class BackupSettingsDialog(QDialog):
         last = self.settings.last_backup.replace("T", " ") if self.settings.last_backup else "never"
         waiting = len(self.settings.pending_pen_drive)
         form.addRow("Last backup", QLabel(last + (f"  ({waiting} waiting for the pen drive)" if waiting else "")))
+        from ..safety import backups_size
+
+        copies = list_backups(journal, self.settings)
+        form.addRow("Space used", QLabel(f"{len(copies)} copies, {backups_size(journal, self.settings) / 1048576:.1f} MB "
+                                         "in the backup folder"))
         form.addRow(note("When the pen drive is not plugged in, the backup is saved in the backup folder as usual "
                          "and copied to the pen drive the next time it is present."))
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)

@@ -100,7 +100,9 @@ def clean_copy(source: Path, target: Path) -> tuple[bool, bool]:
     for part in document.part.package.iter_parts():
         name = str(part.partname)
         if name.endswith(("footnotes.xml", "endnotes.xml")) or "/header" in name or "/footer" in name:
-            element = getattr(part, "element", None) or getattr(part, "_element", None)
+            element = getattr(part, "element", None)
+            if element is None:
+                element = getattr(part, "_element", None)
             if element is not None:
                 c, k = _accept_changes(element)
                 changed, comments = changed or c, comments or k

@@ -15,8 +15,8 @@ import math
 from dataclasses import dataclass
 from pathlib import Path
 
-from pikepdf import Pdf
-from reportlab.lib.colors import Color, HexColor, black, white
+from pikepdf import Name, Pdf
+from reportlab.lib.colors import Color, HexColor, black
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -26,7 +26,7 @@ from ..builder import front_matter as fm
 from ..pdfops import compose, merge
 from ..pdfops.compose import Layer
 from ..pdfops.inspect import PT_PER_MM
-from ..pdfops.stamp import SANS, SANS_BOLD, SERIF, printable, register_fonts
+from ..pdfops.stamp import SANS, register_fonts
 from ..pdfops.imposition import booklet_sheet_mm
 from ..settings.defaults import PAPER_SIZES_MM, SHEET_FOR_BOOKLET, PhysicalSettings
 from ..settings.load_save import IssueFolder, JournalFolder
@@ -48,6 +48,7 @@ class CoverPages:
     front_image: Path | None = None   # the uploaded pictures, used to fill the bleed exactly
     back_image: Path | None = None
     notes: list = None                # warnings, e.g. cover text that did not fit
+    logo: Path | None = None          # journal logo, for the spine
 
     def __post_init__(self):
         if self.notes is None:
@@ -371,11 +372,37 @@ def _cover_accent(width_mm: float, height_mm: float, color: str) -> bytes:
     return buffer.getvalue()
 
 
-def _cover_text(journal: JournalSettings, issue: IssueSettings, layout, side: str):
+def _luminance(colour: str) -> float:
+    value = (colour or "").strip().lstrip("#")
+    try:
+        r, g, b = (int(value[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    except (ValueError, IndexError):
+        return 0.0
+
+    def channel(c: float) -> float:
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+
+    return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+
+
+def readable_text_colour(text: str, background: str | None) -> str:
+    """Keep the chosen text colour unless it is hard to read on a plain background
+    (contrast below 3:1); then use near-black or white, whichever reads better."""
+    if not background:
+        return text
+    lt, lb = _luminance(text), _luminance(background)
+    contrast = (max(lt, lb) + 0.05) / (min(lt, lb) + 0.05)
+    if contrast >= 3:
+        return text
+    return "#1B1B1B" if lb > 0.4 else "#FFFFFF"
+
+
+def _cover_text(journal: JournalSettings, issue: IssueSettings, layout, side: str, background: str | None = None):
     """Create a transparent, Unicode-capable text page using the existing Word renderer."""
     page = fm.Page(layout)
     _, height = PAPER_SIZES_MM[layout.page_size]
-    colour_value = (getattr(journal, "cover_title_color", "") or "#FFFFFF").strip().lstrip("#")
+    colour_value = readable_text_colour(getattr(journal, "cover_title_color", "") or "#FFFFFF", background)
+    colour_value = colour_value.strip().lstrip("#")
     try:
         white_text = RGBColor.from_string(colour_value.upper())
     except ValueError:
@@ -450,7 +477,9 @@ def _cover_text(journal: JournalSettings, issue: IssueSettings, layout, side: st
                                       before=((height * ({"top": .06, "center": .28, "bottom": .48}.get(title_position, .28)
                                                          if position == "top" else .48)) * 2.83
                                               if first and position == "top" else
-                                              (height * .56 * 2.83 if first else 0)),
+                                              (height * max(.05, .44 - {"top": .06, "center": .28, "bottom": .48}
+                                                             .get(title_position, .28)) * 2.83
+                                               if first else 0)),
                                       after=5, colour=white_text,
                                       font=title_font if key == "journal_name" else None,
                                       align=template_alignment if position == "top" else WD_ALIGN_PARAGRAPH.CENTER)
@@ -506,17 +535,38 @@ def cover_pages(journal_folder: JournalFolder, issue_folder: IssueFolder, journa
         articles = issue_folder.load_articles(issue)
         front, back, notes = build_covers(journal.cover_style, journal, issue, articles, folder,
                                           asset(issue.cover.front_image), asset(issue.cover.back_image), logo)
-        return CoverPages(front, back, asset(issue.cover.front_image), asset(issue.cover.back_image), notes)
+        return CoverPages(front, back, asset(issue.cover.front_image), asset(issue.cover.back_image), notes,
+                          journal_folder.logo_path(journal))
 
-    text_pages = fm.render({"front_text": _cover_text(journal, issue, layout, "front"),
-                            "back_text": _cover_text(journal, issue, layout, "back")}, folder)
-    notes = []
-    for side in ("front", "back"):
-        with Pdf.open(text_pages[f"{side}_text"]) as text_pdf:
-            if len(text_pdf.pages) > 1:
-                notes.append(f"The {side} cover text is longer than one page and was cut; "
-                             "shorten it in the journal details.")
     front_color, back_color = cover_colors(journal, issue.cover)
+
+    def plain(side: str) -> str | None:
+        """The background colour, when the side has no picture."""
+        image_name = getattr(issue.cover, f"{side}_image")
+        if image_name and (issue_folder.assets / image_name).is_file():
+            return None
+        return front_color if side == "front" else back_color
+
+    # Long texts are set smaller (up to three steps) before anything is cut.
+    from dataclasses import replace as _replace
+
+    notes = []
+    text_pages: dict[str, Path] = {}
+    for side in ("front", "back"):
+        for step in range(4):
+            scale = 1 - 0.12 * step
+            small = _replace(layout, title_pt=layout.title_pt * scale, subtitle_pt=layout.subtitle_pt * scale,
+                             body_pt=layout.body_pt * scale, abstract_pt=max(6.0, layout.abstract_pt * scale))
+            rendered = fm.render({f"{side}_text": _cover_text(journal, issue, small, side, plain(side))},
+                                 folder)[f"{side}_text"]
+            with Pdf.open(rendered) as text_pdf:
+                pages = len(text_pdf.pages)
+            if pages == 1:
+                break
+        text_pages[f"{side}_text"] = rendered
+        if pages > 1:
+            notes.append(f"The {side} cover text is longer than one page even in smaller type and was cut; "
+                         "shorten it in the journal details.")
 
     def build(side: str) -> Path:
         image_name = getattr(issue.cover, f"{side}_image")
@@ -546,7 +596,7 @@ def cover_pages(journal_folder: JournalFolder, issue_folder: IssueFolder, journa
             (folder / ".front_logo.pdf").replace(target)
         return target
 
-    return CoverPages(build("front"), build("back"), notes=notes)
+    return CoverPages(build("front"), build("back"), notes=notes, logo=journal_folder.logo_path(journal))
 
 
 def physical(issue: IssueSettings) -> PhysicalSettings:
@@ -559,7 +609,107 @@ def physical(issue: IssueSettings) -> PhysicalSettings:
 def spine_text(journal: JournalSettings, issue: IssueSettings) -> str:
     if issue.cover.spine_text.strip():
         return issue.cover.spine_text.strip()
-    return f"{journal.short_title or journal.title}   •   Vol. {issue.volume}, No. {issue.number}   •   {issue.year}"
+    parts = []
+    title_choice = getattr(journal, "spine_title", "full")
+    if title_choice == "short":
+        parts.append(journal.short_title or journal.title)
+    elif title_choice != "none":
+        parts.append(journal.title)
+    number = []
+    if getattr(journal, "spine_show_volume", True):
+        number.append(f"Vol. {issue.volume}, No. {issue.number}")
+    if getattr(journal, "spine_show_year", True):
+        number.append(str(issue.year))
+    if number:
+        parts.append(", ".join(number) if len(number) == 2 and "Vol." in number[0] else "   ".join(number))
+    return "   •   ".join(p for p in parts if p)
+
+
+def spine_colours(journal: JournalSettings) -> tuple[str, str]:
+    from ..settings.designs import palette
+
+    background = (getattr(journal, "spine_background", "") or palette(journal)[0]).strip()
+    text = (getattr(journal, "spine_text_color", "") or "#FFFFFF").strip()
+    return background, readable_text_colour(text, background)
+
+
+def spine_pdf(journal: JournalSettings, issue: IssueSettings, length_mm: float, thickness_mm: float,
+              folder: Path, logo: Path | None = None, text_allowed: bool = True) -> tuple[Path, list[str]]:
+    """One page, thickness x length (mm): the spine with its colour, logo and text.
+
+    The text is typeset by LibreOffice (any script, Malayalam included) on a
+    long, thin page, shortened to fit, and turned to read from top to bottom.
+    """
+    from ..cover.styles import Line, TextBox, _box_document
+    from ..tools import libreoffice
+
+    notes: list[str] = []
+    background, colour = spine_colours(journal)
+    text = spine_text(journal, issue) if text_allowed else ""
+    folder.mkdir(parents=True, exist_ok=True)
+    logo_room = 0.0
+    show_logo = bool(getattr(journal, "spine_show_logo", False) and logo is not None and Path(logo).is_file())
+    if show_logo:
+        logo_room = min(thickness_mm * 0.8, 12) + 4
+    text_layer = None
+    if text:
+        size = min(10.0, thickness_mm * 2.83 * 0.55)
+        box_length = max(10.0, length_mm - 16 - logo_room)
+        for attempt in range(4):
+            box = TextBox("spine", 0, 0, box_length, thickness_mm,
+                          [Line(text, size * (1 - 0.15 * attempt), bold=True, colour=colour, align="center",
+                                font=issue.layout.heading_font, after=0)])
+            source = _box_document(box, issue.layout.body_font, issue.layout.indic_font, folder / "spine_text.docx")
+            # Centre the line vertically in the spine.
+            from docx import Document
+            doc = Document(str(source))
+            section = doc.sections[0]
+            section.top_margin = Mm(max(0.0, (thickness_mm - size * (1 - 0.15 * attempt) * 0.42) / 2))
+            doc.save(str(source))
+            done = libreoffice.convert([source], "pdf", folder)
+            produced = done.get(source)
+            if produced is None:
+                notes.append("The spine text could not be typeset (LibreOffice).")
+                break
+            with Pdf.open(produced) as check:
+                pages = len(check.pages)
+            if pages == 1:
+                text_layer = produced
+                break
+        if text_layer is None and text:
+            notes.append("The spine text is too long for the spine even in smaller type; shorten it "
+                         "(Design screen → Spine, or the issue's own spine text).")
+    w, h = _mm(thickness_mm), _mm(length_mm)
+    buffer = io.BytesIO()
+    c = canvas.Canvas(buffer, pagesize=(w, h))
+    c.setFillColor(HexColor(background))
+    c.rect(0, 0, w, h, stroke=0, fill=1)
+    if show_logo:
+        size = _mm(min(thickness_mm * 0.8, 12))
+        try:
+            c.drawImage(ImageReader(str(logo)), (w - size) / 2, h - _mm(8) - size, size, size,
+                        mask="auto", preserveAspectRatio=True)
+        except Exception:
+            pass
+    c.showPage()
+    c.save()
+    base = Pdf.open(io.BytesIO(buffer.getvalue()))
+    target = folder / "spine.pdf"
+    if text_layer is not None:
+        with Pdf.open(text_layer) as text_pdf:
+            form = base.copy_foreign(text_pdf.pages[0].as_form_xobject())
+            page = base.pages[0]
+            name = page.add_resource(form, Name.XObject, prefix="Spine")
+            # Turned a quarter clockwise: the line reads from the top down, as
+            # on English-language books; it starts below the logo.
+            top = h - _mm(8 + logo_room)
+            content = (f"q 0 -1 1 0 0 {top:.3f} cm {name} Do Q").encode()
+            page.contents_add(base.make_stream(content), prepend=False)
+            base.save(target)
+    else:
+        base.save(target)
+    base.close()
+    return target, notes
 
 
 def _marks_overlay(width: float, height: float, draw) -> bytes:
@@ -614,11 +764,16 @@ def glue_cover(covers: CoverPages, journal: JournalSettings, issue: IssueSetting
     notes: list[str] = []
     page_w, page_h = wrap.page_width_mm, wrap.page_height_mm
     bleed, spine = wrap.bleed_mm, wrap.spine_mm
-    text = spine_text(journal, issue)
     if not wrap.spine_text_allowed:
         notes.append(f"Spine is {spine:g} mm, below {settings.min_spine_for_text_mm:g} mm: spine left blank.")
-    elif not printable(text):
-        notes.append("Spine text uses letters the cover fonts cannot draw; type an English spine text in Cover settings.")
+    spine_page = None
+    if spine > 0:
+        try:
+            spine_page, spine_notes = spine_pdf(journal, issue, wrap.height_mm, spine, folder / "_spine",
+                                                covers.logo, wrap.spine_text_allowed)
+            notes += spine_notes
+        except Exception as problem:
+            notes.append(f"The spine could not be made: {problem}")
 
     files: list[Path] = []
     if fits_on_sheet(wrap, "A3"):
@@ -636,6 +791,10 @@ def glue_cover(covers: CoverPages, journal: JournalSettings, issue: IssueSetting
                 # A picture is drawn again at the bleed size, so the colour runs past the trim.
                 page = image_page(picture, folder / f".{label}_bleed.pdf", bleed_w, bleed_h)
             layers.append(Layer(page, rect=rect, shrink=True, expand=True))
+        spine_l = ox + bleed + page_w
+        if spine_page is not None:
+            layers.append(Layer(spine_page, rect=(_mm(spine_l), _mm(oy), _mm(spine_l + spine),
+                                                  _mm(oy + wrap.height_mm)), shrink=True, expand=True))
 
         def marks(c):
             c.setStrokeColor(black)
@@ -643,18 +802,9 @@ def glue_cover(covers: CoverPages, journal: JournalSettings, issue: IssueSetting
             trim_l, trim_r = ox + bleed, ox + wrap.width_mm - bleed
             trim_b, trim_t = oy + bleed, oy + wrap.height_mm - bleed
             spine_l, spine_r = ox + bleed + page_w, ox + bleed + page_w + spine
-            # Spine background and text
-            c.setFillColor(Color(0.15, 0.2, 0.35))
-            c.rect(_mm(spine_l), _mm(oy), _mm(spine), _mm(wrap.height_mm), stroke=0, fill=1)
-            if wrap.spine_text_allowed and printable(text):
-                size = min(10, spine * 2.83 * 0.55)
-                c.saveState()
-                c.setFillColor(white)
-                c.setFont(SANS_BOLD, size)
-                c.translate(_mm((spine_l + spine_r) / 2) + size * 0.35, _mm(oy + wrap.height_mm / 2))
-                c.rotate(-90)  # reads top to bottom, as on English-language books
-                c.drawCentredString(0, 0, text)
-                c.restoreState()
+            if spine_page is None:
+                c.setFillColor(HexColor(spine_colours(journal)[0]))
+                c.rect(_mm(spine_l), _mm(oy), _mm(spine), _mm(wrap.height_mm), stroke=0, fill=1)
             if issue.printing.crop_marks:
                 # Crop marks at the four corners, outside the bleed.
                 for x in (trim_l, trim_r):
@@ -684,19 +834,19 @@ def glue_cover(covers: CoverPages, journal: JournalSettings, issue: IssueSetting
         # Spine strip on its own page
         strip = io.BytesIO()
         c = canvas.Canvas(strip, pagesize=(_mm(spine + 20), _mm(page_h + 20)))
-        register_fonts()
         c.rect(_mm(10), _mm(10), _mm(spine), _mm(page_h))
-        if wrap.spine_text_allowed and printable(text):
-            c.saveState()
-            c.setFont(SERIF, min(10, spine * 2.83 * 0.55))
-            c.translate(_mm(10 + spine / 2) + 3, _mm(10 + page_h / 2))
-            c.rotate(-90)
-            c.drawCentredString(0, 0, text)
-            c.restoreState()
         c.showPage()
         c.save()
         strip_path = folder / f".{name}_spine_strip.pdf"
-        strip_path.write_bytes(strip.getvalue())
+        frame = folder / f".{name}_spine_frame.pdf"
+        frame.write_bytes(strip.getvalue())
+        if spine_page is not None:
+            compose.overlay_page(frame, [Layer(spine_page, rect=(_mm(10), _mm(10), _mm(10 + spine),
+                                                                 _mm(10 + page_h)), shrink=True, expand=True)],
+                                 strip_path)
+            frame.unlink(missing_ok=True)
+        else:
+            frame.replace(strip_path)
         target = folder / f"{name}_cover_glue_separate_spine{spine:g}mm.pdf"
         out, sources = merge.assemble([(covers.front, 0), (covers.back, 0), (strip_path, 0)], page_w, page_h)
         try:

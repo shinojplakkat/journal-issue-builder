@@ -101,6 +101,25 @@ def test_window_and_screens(qapp, tmp_path, monkeypatch):
     design.columns.setCurrentIndex(design.columns.findData("2"))
     design.save()
     assert issue.load().layout.columns == 2
+    # Live choices are saved as they are made.
+    design.first_design.setCurrentIndex(design.first_design.findData("boxed"))
+    design.authors_placement.setCurrentIndex(design.authors_placement.findData("left_column"))
+    design.cite_mla.setChecked(True)
+    design.first_show["show_email"].setChecked(False)
+    design.logo_first.setChecked(True)
+    design.logo_size.setValue(3.5)
+    design.cover_style.setCurrentIndex(design.cover_style.findData("heritage"))
+    design.cover_parts["front_issn"].setChecked(False)
+    design.spine_title.setCurrentIndex(design.spine_title.findData("short"))
+    design.spine_logo.setChecked(True)
+    design.timer.stop()
+    layout = issue.load().layout
+    assert (layout.first_page_design, layout.authors_placement, layout.cite_mla, layout.show_email) == \
+        ("boxed", "left_column", True, False)
+    assert layout.page_logo_first_page and layout.page_logo_size_mm == 3.5
+    journal = window.state.journal.load_journal()
+    assert journal.cover_style == "heritage" and journal.cover_parts["front_issn"] is False
+    assert journal.spine_title == "short" and journal.spine_show_logo
 
     layout_screen = window._screen("Layout")
     layout_screen.load()
@@ -201,6 +220,31 @@ def test_login_windows(qapp, tmp_path, monkeypatch):
     assert shown and accounts.login("admin", "better-pass") is not None
     users = login.UsersDialog(accounts)
     assert users.list.count() == 1
+
+    # Users screen and roles (admin only), and a window for a limited role.
+    from issuebuilder.auth import OFFICE_ROLE, VIEWER_ROLE
+    accounts.add_user("priya", "secret123", OFFICE_ROLE)
+    accounts.add_user("guest", "secret123", VIEWER_ROLE)
+    QSettings("JournalIssueBuilder", "JournalIssueBuilder").setValue("journal_folder", str(tmp_path / "J2"))
+    admin_window = gui.MainWindow(accounts, accounts.users["admin"])
+    titles = [t for t, _ in admin_window.screens]
+    assert titles[-1] == "Users"
+    users_screen = admin_window._screen("Users")
+    assert users_screen.users.rowCount() == 3 and users_screen.roles.columnCount() == 4
+    admin_window._backed_up_on_close = True
+    admin_window.close()
+    office = gui.MainWindow(accounts, accounts.users["priya"])
+    titles = [t for t, _ in office.screens]
+    assert "Submissions" in titles and "Export" not in titles and "Users" not in titles
+    journal_screen = office._screen("Journal")
+    assert journal_screen.property("view_only")
+    office._backed_up_on_close = True
+    office.close()
+    viewer = gui.MainWindow(accounts, accounts.users["guest"])
+    assert "Export" in [t for t, _ in viewer.screens]
+    assert viewer._screen("Export").property("view_only")
+    viewer._backed_up_on_close = True
+    viewer.close()
 
 
 def test_type_size_spinbox_ignores_wheel(qapp):

@@ -68,6 +68,7 @@ class Plan:
     contents_pdf: Path | None = None
     contents_entries: list[fm.ContentsEntry] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
+    logo: Path | None = None          # journal logo, for the small page logo
 
 
 def _side(value: str) -> str:
@@ -75,15 +76,21 @@ def _side(value: str) -> str:
 
 
 def make_plan(journal_folder: JournalFolder, issue_folder: IssueFolder,
-              progress: Callable[[str], None] | None = None, binding_mode: str = NONE) -> Plan:
+              progress: Callable[[str], None] | None = None, binding_mode: str = NONE, _pass: int = 0) -> Plan:
     """Build every article, the front and back matter, and lay out the issue."""
     say = progress or (lambda message: None)
     journal = journal_folder.load_journal()
     settings = issue_folder.load()
     layout = settings.layout
     articles = issue_folder.load_articles(settings)
+    citing = layout.cite_mla or layout.cite_apa
+    if citing:
+        from .. import citation
 
-    plan = Plan()
+        for a in articles:
+            a.cite_pieces = {"mla": citation.mla(a, journal, settings), "apa": citation.apa(a, journal, settings)}
+
+    plan = Plan(logo=journal_folder.logo_path(journal))
     say("Laying out articles")
     plan.problems += build_articles(issue_folder, articles, layout, say)
     ready = [a for a in articles if a.import_status == "ok" and article_pdf_path(issue_folder, a.id).is_file()]
@@ -148,12 +155,20 @@ def make_plan(journal_folder: JournalFolder, issue_folder: IssueFolder,
                                                        journal=journal)
     plan.contents_pdf = pdfs.get("contents")
     plan.contents_entries = entries
+    moved = False
     for placement in plan.placements:
         a = placement.article
+        if (a.start_page, a.end_page) != (placement.first_number, placement.last_number):
+            moved = True
         a.start_page, a.end_page = placement.first_number, placement.last_number
         issue_folder.save_article(a)
     settings.pages_up_to_date = True
     issue_folder.save(settings)
+    if citing and moved and _pass < 2:
+        # "How to cite" prints the page numbers, known only now: lay out the
+        # articles whose pages changed once more.
+        say("Adding the page numbers to 'How to cite'")
+        return make_plan(journal_folder, issue_folder, progress, binding_mode, _pass + 1)
     return plan
 
 

@@ -28,6 +28,11 @@ def fit_to_size(source: Path, target: Path, width_mm: float, height_mm: float) -
             if abs(w - width_mm) < 1.5 and abs(h - height_mm) < 1.5:
                 out.pages.append(page)
                 continue
+            if abs(w - height_mm) < 1.5 and abs(h - width_mm) < 1.5 and height_mm > width_mm:
+                # A landscape page of the same size (a wide table): kept, and
+                # turned onto the portrait page when the issue is assembled.
+                out.pages.append(page)
+                continue
             out.add_blank_page(page_size=(mm(width_mm), mm(height_mm)))
             scale = min(width_mm / w, height_mm / h)
             box_w, box_h = mm(w * scale), mm(h * scale)

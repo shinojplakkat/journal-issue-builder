@@ -170,3 +170,45 @@ class NeedsIssue(QLabel):
     def __init__(self):
         super().__init__("Create or open an issue first (Issue screen, 'New issue').")
         self.setWordWrap(True)
+
+
+# --------------------------------------------------------------------------- view-only screens
+
+SAFE_BUTTON_WORDS = ("open", "show", "preview", "refresh", "search", "view", "save statistics",
+                     "save author", "volume author", "earlier versions", "page", "zoom", "next", "previous")
+
+
+def make_view_only(widget) -> None:
+    """Let a screen be looked at but not changed: text becomes read-only, choices
+    and change buttons are switched off. Buttons that only open, show or
+    preview something stay usable."""
+    from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QAbstractSpinBox, QComboBox, QLineEdit,
+                                   QPlainTextEdit, QSlider, QTextEdit)
+
+    for child in widget.findChildren(QLineEdit):
+        if child.placeholderText().lower().startswith("search"):
+            continue
+        child.setReadOnly(True)
+    for child in widget.findChildren(QPlainTextEdit) + widget.findChildren(QTextEdit):
+        child.setReadOnly(True)
+    for child in widget.findChildren(QAbstractSpinBox):
+        child.setReadOnly(True)
+        child.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+    for child in widget.findChildren(QSlider):
+        child.setEnabled(False)
+    for child in widget.findChildren(QComboBox):
+        if child.property("view_only_allowed"):
+            continue
+        child.setEnabled(False)
+    for child in widget.findChildren(QAbstractItemView):
+        child.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        child.setDragEnabled(False)
+        child.setAcceptDrops(False)
+    for child in widget.findChildren(QAbstractButton):
+        text = child.text().replace("&", "").lower().strip()
+        if child.property("view_only_allowed") or any(text.startswith(w) for w in SAFE_BUTTON_WORDS):
+            continue
+        if not text and not child.isCheckable():
+            continue          # icon-only tool buttons (scrolling, tabs)
+        child.setEnabled(False)
+    widget.setProperty("view_only", True)

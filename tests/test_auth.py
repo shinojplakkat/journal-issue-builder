@@ -39,3 +39,46 @@ def test_admin_manages_users(tmp_path):
     assert accounts.login("priya", "new-temp-99") is None
     with pytest.raises(ValueError):
         accounts.remove_user(ADMIN)
+
+
+def test_roles_and_permissions(tmp_path):
+    from issuebuilder.auth import ADMIN_ROLE, EDIT, NONE, OFFICE_ROLE, VIEW, Accounts
+
+    path = tmp_path / "users.json"
+    accounts = Accounts.load(path)
+    accounts.add_user("priya", "secret123", OFFICE_ROLE)
+    priya = accounts.users["priya"]
+    assert accounts.permission(priya, "submissions") == EDIT
+    assert accounts.permission(priya, "export") == NONE
+    role = accounts.add_role("Proof reader", "Viewer")
+    accounts.set_role_permissions(role, accounts.role_permissions(role) | {"issues": EDIT})
+    accounts.set_user_role("priya", role)
+    accounts.set_password("priya", "another456")           # keeps the role
+    again = Accounts.load(path)
+    assert again.users["priya"].role == "Proof reader"
+    assert again.permission(again.users["priya"], "issues") == EDIT
+    assert again.permission(again.users["priya"], "design") == VIEW
+    assert again.users["admin"].role == ADMIN_ROLE and again.users["admin"].is_admin
+    import pytest
+    with pytest.raises(ValueError):
+        again.remove_role("Proof reader")                   # still in use
+    with pytest.raises(ValueError):
+        again.set_user_role("admin", "Viewer")
+
+
+def test_old_users_file_keeps_access(tmp_path):
+    """users.json from 0.10/0.11 has no roles: the admin stays Admin, others become Editors."""
+    import json
+
+    from issuebuilder.auth import Accounts
+
+    path = tmp_path / "users.json"
+    accounts = Accounts.load(path)
+    accounts.add_user("old", "secret123")
+    data = json.loads(path.read_text())
+    for user in data["users"].values():
+        user.pop("role"), user.pop("full_name")
+    data.pop("roles")
+    path.write_text(json.dumps(data))
+    again = Accounts.load(path)
+    assert again.users["admin"].role == "Admin" and again.users["old"].role == "Editor"

@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "title": "Sample Journal of Arts and Humanities",
+  "short_title": "Sample Journal",
+  "abbreviation": "Sample J. Arts Hum.",
+  "print_issn": "0000-0000",
+  "e_issn": "0000-0019",
+  "publisher": "Sample Publisher",
+  "address": "Street, City, State, PIN, Country",
+  "website": "https://www.example.org",
+  "email": "editor@example.org",
+  "editor_in_chief": "Dr. Editor Name",
+  "editors": [
+    "Dr. Associate Editor One",
+    "Dr. Associate Editor Two"
+  ],
+  "board": [
+    {
+      "name": "Prof. Board Member One",
+      "role": "Member",
+      "institution": "University One"
+    },
+    {
+      "name": "Prof. Board Member Two",
+      "role": "Member",
+      "institution": "Institute Two"
+    }
+  ],
+  "frequency": "Biannual",
+  "aims_scope": "The journal publishes peer-reviewed research articles, review articles and book reviews in the arts and humanities.",
+  "peer_review": "All research articles in this journal undergo double-blind peer review.",
+  "copyright_text": "© The authors. Published by Sample Publisher.",
+  "licence": "This work is licensed under a Creative Commons Attribution 4.0 International Licence (CC BY 4.0).",
+  "logo": "",
+  "doi_prefix": "",
+  "default_page_size": "A5",
+  "default_binding": "staple",
+  "notes_for_authors": "Manuscripts should be submitted in DOC, DOCX or ODT format with an abstract of not more than 250 words and five keywords.",
+  "design_template": "classic",
+  "design_primary_color": "#17324D",
+  "design_accent_color": "#B58A3A",
+  "cover_tagline": "",
+  "cover_layout": "classic",
+  "cover_title_position": "center",
+  "cover_logo_position": "top_right",
+  "cover_text_alignment": "center",
+  "cover_title_font": "Liberation Sans",
+  "cover_title_color": "#FFFFFF",
+  "cover_show_tagline": true,
+  "cover_logo_offset_x_mm": 0,
+  "cover_logo_offset_y_mm": 0,
+  "back_cover_text": "",
+  "contents_heading": "Contents",
+  "editorial_heading": "Editorial Board"
+}

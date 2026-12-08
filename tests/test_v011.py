@@ -59,11 +59,24 @@ def test_backups_pen_drive_and_restore(journal, tmp_path):
 
     settings = safety.BackupSettings(pen_drive=str(tmp_path / "pen"), keep=3)
     for _ in range(5):
-        target, notes = safety.make_backup(journal, "test", settings, "admin")
+        target, notes = safety.make_backup(journal, "manual", settings, "admin")
     assert len(safety.list_backups(journal, settings)) == 3
+    skipped, skip_notes = safety.make_backup(journal, "on-close", settings, "admin")
+    assert skipped is None and "Nothing has changed" in skip_notes[0]
     assert "not plugged in" in notes[0] and settings.pending_pen_drive
     (tmp_path / "pen").mkdir()
-    target, notes = safety.make_backup(journal, "test", settings, "admin")
+    output = journal.root / "issues" / "x" / "output"
+    output.mkdir(parents=True)
+    (output / "issue.pdf").write_bytes(b"%PDF")             # a change, and a published PDF to keep
+    work = journal.root / "issues" / "x" / "work" / "a01"
+    work.mkdir(parents=True)
+    (work / "clean.docx").write_bytes(b"docx")               # the article's working copy is kept
+    (work / "article.pdf").write_bytes(b"%PDF")              # rebuildable, left out
+    target, notes = safety.make_backup(journal, "on-close", settings, "admin")
+    import zipfile
+    names = zipfile.ZipFile(target).namelist()
+    assert "issues/x/output/issue.pdf" in names and "issues/x/work/a01/clean.docx" in names
+    assert "issues/x/work/a01/article.pdf" not in names
     assert "pen drive" in notes[0] and len(list((tmp_path / "pen").glob("*.zip"))) == 3
     assert not settings.pending_pen_drive
     with pytest.raises(FileExistsError):

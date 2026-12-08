@@ -121,6 +121,15 @@ class JournalSettings(Record):
     reference_style: str = "mla9"      # mla9 or apa7, for every article of the journal
     contents_heading: str = "Contents"
     editorial_heading: str = "Editorial Board"
+    saved_with_version: str = ""       # program version that last saved the journal
+    cover_parts: dict[str, bool] = field(default_factory=dict)   # cover/styles.COVER_PARTS; missing = shown
+    # Spine (glue binding): what it shows. The issue's own spine text, if typed, replaces it.
+    spine_title: str = "full"          # full, short or none
+    spine_show_volume: bool = True     # Vol. 3, No. 2
+    spine_show_year: bool = True
+    spine_show_logo: bool = False
+    spine_background: str = ""         # empty = the design's main colour
+    spine_text_color: str = "#FFFFFF"
 
 
 # --------------------------------------------------------------------------- issue settings
@@ -148,6 +157,23 @@ class LayoutSettings(Record):
     column_gap_mm: float = 6
     title_alignment: str = "center"   # article title block: center or left
     abstract_style: str = "plain"     # plain, shaded or ruled
+    # Article first page (0.12): design, what is shown, where the authors go.
+    first_page_design: str = "classic"   # classic, modern, boxed, ruled, compact
+    authors_placement: str = "below_title"   # below_title or left_column
+    show_affiliations: bool = True
+    show_orcid: bool = True
+    show_email: bool = True
+    show_dates: bool = True
+    show_doi: bool = True
+    show_abstract: bool = True
+    show_keywords: bool = True
+    cite_mla: bool = False            # "How to cite this article" in MLA 9
+    cite_apa: bool = False            # ... and/or APA 7
+    # A very small journal logo on the pages (0.12).
+    page_logo_every_page: bool = False
+    page_logo_first_page: bool = False
+    page_logo_position: str = "top_outside"   # top_/bottom_ + left, center, right, outside, inside
+    page_logo_size_mm: float = 5.0
     title_pt: float = 15
     subtitle_pt: float = 12
     h1_pt: float = 12

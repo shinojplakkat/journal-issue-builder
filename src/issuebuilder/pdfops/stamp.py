@@ -73,6 +73,7 @@ class Stamp:
     doi_url: str = ""
     blank_text: str = ""             # "This page intentionally left blank"
     proof: bool = False
+    logo: bool = False               # draw the small journal logo on this page
 
 
 @dataclass
@@ -84,6 +85,46 @@ class StampStyle:
     margin_outside_mm: float = 15
     margin_top_mm: float = 18
     margin_bottom_mm: float = 20
+    logo_path: str = ""              # small page logo (journal logo)
+    logo_position: str = "top_outside"
+    logo_size_mm: float = 5.0
+
+
+LOGO_POSITIONS = {
+    "top_left": "Top left", "top_center": "Top centre", "top_right": "Top right",
+    "top_outside": "Top, outer corner", "top_inside": "Top, inner corner (near the spine)",
+    "bottom_left": "Bottom left", "bottom_center": "Bottom centre", "bottom_right": "Bottom right",
+    "bottom_outside": "Bottom, outer corner", "bottom_inside": "Bottom, inner corner (near the spine)",
+}
+
+
+def _logo_reader(path: str):
+    from reportlab.lib.utils import ImageReader
+
+    try:
+        reader = ImageReader(path)
+        w, h = reader.getSize()
+        return reader, (w / h if h else 1.0)
+    except Exception:
+        return None, 1.0
+
+
+def logo_box(style: StampStyle, recto: bool, left: float, right: float, top_y: float, bottom_y: float,
+             ratio: float) -> tuple[float, float, float, float, str, str]:
+    """(x, y, width, height, edge, side) of the small page logo, in points.
+
+    edge is "top" or "bottom"; side is "left", "center" or "right" on this page.
+    """
+    height = max(1.5, style.logo_size_mm) * PT_PER_MM
+    width = min(height * ratio, height * 4)
+    edge, _, where = (style.logo_position or "top_outside").partition("_")
+    if where == "outside":
+        where = "right" if recto else "left"
+    elif where == "inside":
+        where = "left" if recto else "right"
+    x = {"left": left, "right": right - width}.get(where, (left + right - width) / 2)
+    y = top_y if edge == "top" else bottom_y
+    return x, y - height / 2, width, height, edge, where
 
 
 def _fit(c: canvas.Canvas, text: str, font: str, size: float, max_width: float) -> str:
@@ -109,6 +150,7 @@ def overlay_pdf(stamps: list[Stamp], style: StampStyle,
     buffer = io.BytesIO()
     c = canvas.Canvas(buffer)
     links: list[tuple[int, tuple]] = []
+    logo_reader, logo_ratio = _logo_reader(style.logo_path) if style.logo_path else (None, 1.0)
     for n, s in enumerate(stamps):
         w, h = s.width_mm * PT_PER_MM, s.height_mm * PT_PER_MM
         c.setPageSize((w, h))
@@ -130,21 +172,49 @@ def overlay_pdf(stamps: list[Stamp], style: StampStyle,
             c.restoreState()
 
         c.setFillColor(Color(0, 0, 0))
+        hl, hr = left, right          # running-head extent (kept clear of a top logo)
+        logo = None
+        if s.logo and logo_reader is not None:
+            logo = logo_box(style, s.recto, left, right, header_y + style.header_pt * 0.3,
+                            number_y + style.number_pt * 0.3, logo_ratio)
+            gap = 2 * PT_PER_MM
+            lx, ly, lw, lh, edge, where = logo
+            if edge == "bottom" and s.number:
+                # Keep clear of the page number.
+                number_side = "center" if style.number_position == "centre" else ("right" if s.recto else "left")
+                if number_side == where:
+                    shift = c.stringWidth(s.number, SERIF, style.number_pt) + gap
+                    if where == "center":
+                        lx -= shift / 2 + lw / 2
+                    elif where == "right":
+                        lx -= shift
+                    else:
+                        lx += shift
+            c.drawImage(logo_reader, lx, ly, lw, lh, mask="auto", preserveAspectRatio=True)
+            if edge == "top" and s.header:
+                # The running head keeps clear of the logo.
+                if where == ("right" if s.recto else "left"):
+                    if s.recto:
+                        hr -= lw + gap
+                    else:
+                        hl += lw + gap
+                else:
+                    text_width -= lw + gap
         if s.header and printable(s.header):
-            text = _fit(c, s.header, SERIF_ITALIC, style.header_pt, text_width)
+            text = _fit(c, s.header, SERIF_ITALIC, style.header_pt, min(text_width, hr - hl))
             if s.recto:
                 c.setFont(SERIF_ITALIC, style.header_pt)
-                c.drawRightString(right, header_y, text)
+                c.drawRightString(hr, header_y, text)
             else:
                 c.setFont(SERIF_ITALIC, style.header_pt)
-                c.drawString(left, header_y, text)
+                c.drawString(hl, header_y, text)
             c.setLineWidth(0.3)
-            c.line(left, header_y - 2.5, right, header_y - 2.5)
+            c.line(hl, header_y - 2.5, hr, header_y - 2.5)
         elif s.header and deferred is not None:
-            deferred.append(Deferred(n, s.header, style.header_pt, False, right if s.recto else left, header_y,
-                                     "right" if s.recto else "left", text_width))
+            deferred.append(Deferred(n, s.header, style.header_pt, False, hr if s.recto else hl, header_y,
+                                     "right" if s.recto else "left", min(text_width, hr - hl)))
             c.setLineWidth(0.3)
-            c.line(left, header_y - 2.5, right, header_y - 2.5)
+            c.line(hl, header_y - 2.5, hr, header_y - 2.5)
 
         if s.citation and printable(s.citation):
             size = style.header_pt - 0.5

@@ -35,8 +35,13 @@ def _cache_key(article: Article, layout: LayoutSettings) -> str:
         "blocks": [(b.i, b.label, b.text, b.source_indices) for b in article.blocks],
         "dates": article.dates,
         "doi": article.doi,
+        # Details printed on the first page and other per-article choices.
+        "details": [article.title, article.subtitle, article.abstract, article.keywords,
+                    [(a.name, a.orcid, a.affiliation, a.email) for a in article.authors],
+                    article.type, article.alt_texts, article.landscape_tables],
+        "cite": getattr(article, "cite_pieces", None),
         "layout": layout.to_dict(),
-        "builder": 8,  # raise when the layout code changes, to rebuild everything
+        "builder": 9,  # raise when the layout code changes, to rebuild everything
     }
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 

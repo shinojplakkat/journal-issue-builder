@@ -110,6 +110,25 @@ editorial board and contents pages; the layout preview includes front and back c
 - `statistics.py`: figures from issues and the register, author database (keyed by ORCID, else folded name),
   volume author index (DOCX). `lookup.py`: Crossref / DataCite by DOI and the public ORCID record, on request.
 
+## Users, article first page, covers and upgrades (0.12)
+
+- `auth.py`: users carry a role; `BUILT_IN_ROLES` (Admin, Editor, Office staff, Viewer) and own roles (`roles` in
+  `users.json`) map each area in `AREAS` to `none`, `view` or `edit`. Users files from 0.10/0.11 (no role) read
+  as Admin for the admin account and Editor for the others. `gui/common.make_view_only()` makes a screen read-only;
+  screens with no access are not built.
+- `builder/word_layout.first_page()`: five first-page designs (`LayoutSettings.first_page_design`), authors below
+  the title or in a borderless two-column table (`authors_placement`), `show_*` switches, and the "How to cite"
+  block from `citation.py` (MLA 9 / APA 7). Page numbers are known only after layout, so `make_plan` lays out the
+  articles whose pages changed a second time when citations are on.
+- `pdfops/stamp.py`: the small page logo (`page_logo_*`), kept clear of the running head and the page number.
+- `cover/styles.py`: six designs, `JournalSettings.cover_parts` switches; `cover/wrap.spine_pdf()` builds the spine
+  (colour, logo, text typeset by LibreOffice and turned to read top-down); `preview.py` adds a back-spine-front
+  view. Old ("legacy") covers pick a readable text colour and shrink long text before cutting it.
+- `safety.check_program_version()`: `JournalSettings.saved_with_version`; backup before the first use by a new
+  version; warning for journals saved by a newer version. `tests/data/journal_0_9_10` is a journal written by
+  0.9.10, opened and exported by `tests/test_v012.py`.
+- The Windows build copies Ghostscript (`gswin64c.exe`, `gsdll64.dll`) into the program's `bin` folder.
+
 ## Data on disk
 
 ```

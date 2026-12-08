@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.12.0
+
+Your data across versions
+- The first time a new version opens a journal it makes a backup first; a journal saved by a newer version opens
+  with a warning (saving it in the older version could lose the newer settings).
+- Every build now opens a journal made by version 0.9.10 and checks that its issue and articles are intact.
+- Backups now also keep each article's working copy (the 0.11 backups left them out) and the exported PDFs of the
+  issues, but not the print-shop files; a missing working copy is made again from the original file.
+- Automatic backups are skipped when nothing has changed; Backup settings shows the space used.
+
+Users and roles
+- New Users screen (admin): the users and their roles; add, reset, remove; change the password.
+- Roles Admin, Editor, Office staff and Viewer, and roles of your own; for each part of the program a role has no
+  access, view only, or view and change. Screens a role may only view are read-only.
+
+Article first page
+- Five designs (classic, modern, boxed, ruled, compact); authors and affiliations below the title or in a column
+  at the left of the abstract; tick boxes for affiliations, ORCID, e-mail, dates, DOI, abstract and keywords.
+- "How to cite this article" in MLA 9 and/or APA 7 with the article's page numbers.
+- A very small journal logo on every page and/or each article's first page: ten positions, 2.5 to 15 mm.
+
+Covers and spine
+- Six cover designs (classic, contemporary, research, minimal, heritage, full photograph), each with tick boxes for
+  what the front and back show, and a title colour.
+- Spine settings: full or short title or none, volume and issue, year, logo, spine and text colours. The spine is
+  typeset by LibreOffice, so Malayalam titles print; long spine texts are set smaller to fit.
+- The Design screen saves every change at once and updates the real preview by itself; a new "Whole cover with
+  spine" view shows back, spine and front together.
+
+Fixes
+- Blind copies for reviewers: author names split across Word's text pieces, and names in headers, footers,
+  footnotes and text boxes are now removed.
+- Covers of journals made before 0.10: unreadable white text on a light back cover, and front text cut off.
+- Wide tables on landscape pages were shrunk instead of turned.
+- Articles were not laid out again after changing their details, picture descriptions or the landscape setting.
+- Ghostscript is included in the Windows installer (PDF/A, grayscale and smaller files work without installing it).
+- Smaller: the restore check, "ഡോ." in author matching, a Word-cleaning warning.
+
 ## 0.11.0
 
 Submissions and double-blind peer review

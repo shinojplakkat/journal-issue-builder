@@ -1,0 +1,154 @@
+{
+  "version": 1,
+  "id": "a01",
+  "source_file": "originals/a01_m.docx",
+  "processed_file": "",
+  "extracted_file": "",
+  "source_kind": "word",
+  "pdf_text_status": "",
+  "source_name": "m.docx",
+  "source_hash": "5cd25dac4b042493afd40c0d4a5a205e39ebebf68b3e4f117e500e289ebb465a",
+  "type": "Research article",
+  "title": "A Study of Rasa",
+  "subtitle": "",
+  "short_title": "A Study of Rasa",
+  "authors": [
+    {
+      "name": "Priya Nair",
+      "orcid": "",
+      "affiliation": "Department of English, University of Kerala",
+      "email": "",
+      "corresponding": true
+    }
+  ],
+  "abstract": "This study reads rasa theory.",
+  "keywords": [],
+  "dates": {
+    "received": "",
+    "accepted": "",
+    "published": ""
+  },
+  "doi": "",
+  "blocks": [
+    {
+      "i": 0,
+      "text": "A Study of Rasa",
+      "label": "title",
+      "confidence": 0.5,
+      "confirmed": false,
+      "source_indices": [
+        0
+      ],
+      "reference_style": "",
+      "italic_terms": [],
+      "reference_status": "unchecked",
+      "reference_source": "",
+      "reference_match": "",
+      "reference_match_url": "",
+      "reference_score": 0.0,
+      "reference_saved": false
+    },
+    {
+      "i": 1,
+      "text": "Priya Nair",
+      "label": "author",
+      "confidence": 0.75,
+      "confirmed": false,
+      "source_indices": [
+        1
+      ],
+      "reference_style": "",
+      "italic_terms": [],
+      "reference_status": "unchecked",
+      "reference_source": "",
+      "reference_match": "",
+      "reference_match_url": "",
+      "reference_score": 0.0,
+      "reference_saved": false
+    },
+    {
+      "i": 2,
+      "text": "Department of English, University of Kerala",
+      "label": "institution",
+      "confidence": 0.8,
+      "confirmed": false,
+      "source_indices": [
+        2
+      ],
+      "reference_style": "",
+      "italic_terms": [],
+      "reference_status": "unchecked",
+      "reference_source": "",
+      "reference_match": "",
+      "reference_match_url": "",
+      "reference_score": 0.0,
+      "reference_saved": false
+    },
+    {
+      "i": 3,
+      "text": "Abstract: This study reads rasa theory.",
+      "label": "abstract",
+      "confidence": 0.95,
+      "confirmed": false,
+      "source_indices": [
+        3
+      ],
+      "reference_style": "",
+      "italic_terms": [],
+      "reference_status": "unchecked",
+      "reference_source": "",
+      "reference_match": "",
+      "reference_match_url": "",
+      "reference_score": 0.0,
+      "reference_saved": false
+    },
+    {
+      "i": 4,
+      "text": "As Priya Nair (2019) argued earlier, rasa is central.  (2019) argued earlier, rasa is central.  (2019) argued earlier, rasa is central.  (2019) argued earlier, rasa is central.",
+      "label": "body",
+      "confidence": 0.8,
+      "confirmed": false,
+      "source_indices": [
+        4
+      ],
+      "reference_style": "",
+      "italic_terms": [],
+      "reference_status": "unchecked",
+      "reference_source": "",
+      "reference_match": "",
+      "reference_match_url": "",
+      "reference_score": 0.0,
+      "reference_saved": false
+    },
+    {
+      "i": 5,
+      "text": "I thank my supervisor. I thank my supervisor. I thank my supervisor.",
+      "label": "body",
+      "confidence": 0.65,
+      "confirmed": false,
+      "source_indices": [
+        5
+      ],
+      "reference_style": "",
+      "italic_terms": [],
+      "reference_status": "unchecked",
+      "reference_source": "",
+      "reference_match": "",
+      "reference_match_url": "",
+      "reference_score": 0.0,
+      "reference_saved": false
+    }
+  ],
+  "correction_log": [],
+  "flags": [],
+  "warnings": [],
+  "review_status": "reviewed",
+  "mode": "journal",
+  "starts_on": "right",
+  "stamp_numbers": true,
+  "import_status": "ok",
+  "import_message": "",
+  "page_count": 0,
+  "start_page": null,
+  "end_page": null
+}

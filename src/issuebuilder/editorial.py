@@ -18,6 +18,8 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 
+from docx.oxml.ns import qn
+
 from .settings.load_save import JournalFolder, read_json, safe_name, write_json
 from .settings.models import Record
 
@@ -202,6 +204,52 @@ def reviewer_by_id(register: Register, reviewer_id: str) -> Reviewer | None:
     return next((r for r in register.reviewers if r.id == reviewer_id), None)
 
 
+def name_patterns(names: list[str]) -> list[re.Pattern]:
+    """Full names first, then surnames (longer than 3 letters) on their own."""
+    patterns = [re.compile(r"\s+".join(re.escape(w) for w in name.split()), re.IGNORECASE)
+                for name in sorted(names, key=len, reverse=True)]
+    patterns += [re.compile(r"(?<![\w\u0D00-\u0D7F])" + re.escape(name.split()[-1]) + r"(?![\w\u0D00-\u0D7F])")
+                 for name in names if len(name.split()) > 1 and len(name.split()[-1]) > 3]
+    return patterns
+
+
+def replace_in_paragraph(paragraph, patterns: list[re.Pattern], mark: str = "[Author]") -> bool:
+    """Replace matches across the paragraph's text runs, keeping the formatting
+    of the run where each match starts."""
+    texts = [t for t in paragraph.iter(qn("w:t"))]
+    if not texts:
+        return False
+    whole = "".join(t.text or "" for t in texts)
+    spans = []
+    for pattern in patterns:
+        for match in pattern.finditer(whole):
+            if not any(match.start() < e and s < match.end() for s, e in spans):
+                spans.append((match.start(), match.end()))
+    if not spans:
+        return False
+    spans.sort()
+    # Map each character to its w:t element.
+    owner = []
+    for index, t in enumerate(texts):
+        owner += [index] * len(t.text or "")
+    new = [list(t.text or "") for t in texts]
+    offsets = []
+    position = 0
+    for t in texts:
+        offsets.append(position)
+        position += len(t.text or "")
+    for start, end in reversed(spans):
+        first = owner[start]
+        for char in range(start, end):
+            index = owner[char]
+            new[index][char - offsets[index]] = ""
+        new[first][start - offsets[first]] = mark
+    for t, chars in zip(texts, new):
+        t.text = "".join(chars)
+        t.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+    return True
+
+
 def blind_copy(source: Path, target: Path, author_names: list[str]) -> int:
     """Copy a manuscript with the authors' identity removed (double-blind review).
 
@@ -228,29 +276,29 @@ def blind_copy(source: Path, target: Path, author_names: list[str]) -> int:
         clean_copy(source, work)
     blocks, _flags, _size = analyze_word(work)
     identity = {b.i for b in blocks if b.label in ("author", "institution", "orcid", "email")}
-    names = [n for n in author_names if len(n) > 2]
+    names = [n for n in author_names if len(n.strip()) > 2]
     document = Document(str(work))
     removed = 0
-    patterns = [re.compile(re.escape(name), re.IGNORECASE) for name in names]
-    patterns += [re.compile(r"\b" + re.escape(name.split()[-1]) + r"\b") for name in names if len(name.split()) > 1
-                 and len(name.split()[-1]) > 3]
+    patterns = name_patterns(names)
     for index in range(len(document.paragraphs) - 1, -1, -1):
         p = document.paragraphs[index]
         if index in identity:
             p._p.getparent().remove(p._p)
             removed += 1
+    # Every other paragraph in the file: body, tables, text boxes, headers,
+    # footers, footnotes and endnotes. Names split over several runs are found
+    # on the paragraph's whole text.
+    for part in document.part.package.iter_parts():
+        partname = str(part.partname)
+        if not (partname.startswith("/word/") and partname.endswith(".xml")):
             continue
-        for run in p.runs:
-            for pattern in patterns:
-                if pattern.search(run.text):
-                    run.text = pattern.sub("[Author]", run.text)
-    for table in document.tables:
-        for row in table.rows:
-            for cell in row.cells:
-                for para in cell.paragraphs:
-                    for run in para.runs:
-                        for pattern in patterns:
-                            run.text = pattern.sub("[Author]", run.text)
+        element = getattr(part, "element", None)
+        if element is None:
+            element = getattr(part, "_element", None)
+        if element is None:
+            continue
+        for paragraph in element.iter(qn("w:p")):
+            replace_in_paragraph(paragraph, patterns)
     props = document.core_properties
     props.author = ""
     props.last_modified_by = ""
