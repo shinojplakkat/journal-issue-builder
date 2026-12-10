@@ -9,6 +9,27 @@ from dataclasses import dataclass
 from ..settings.defaults import PAPER_SIZES_MM, PhysicalSettings
 
 
+# Thickness of one sheet per gram (micrometres per gsm), typical for each paper:
+# ordinary uncoated (copier, maplitho) 80 gsm ≈ 0.10 mm; acid-free ("chemical-free")
+# book paper is a little bulkier; glossy art paper is thinner for its weight.
+PAPER_TYPES = {"ordinary": ("Ordinary paper (uncoated, maplitho)", 1.25),
+               "acid_free": ("Chemical-free / acid-free paper", 1.30),
+               "art": ("Art paper (glossy, coated)", 0.90)}
+GSM_CHOICES = (60, 65, 70, 75, 80, 85, 90, 100, 120)
+COVER_GSM_CHOICES = (170, 200, 220, 250, 300, 350)
+
+
+def paper_caliper_mm(gsm: float, paper_type: str = "ordinary") -> float:
+    """Thickness of one sheet in mm, from its weight and kind."""
+    factor = PAPER_TYPES.get(paper_type, PAPER_TYPES["ordinary"])[1]
+    return round(max(0.0, gsm) * factor / 1000, 4)
+
+
+def cover_caliper_mm(gsm: float) -> float:
+    """Cover card is bulkier for its weight (about 1.2 µm per gsm)."""
+    return round(max(0.0, gsm) * 1.2 / 1000, 3)
+
+
 def sheet_count(interior_pages: int) -> int:
     """Physical sheets in the book block. One sheet carries two pages."""
     if interior_pages < 0:

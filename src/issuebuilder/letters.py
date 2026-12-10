@@ -61,8 +61,9 @@ class _Letter:
             head.alignment = WD_ALIGN_PARAGRAPH.CENTER
         self._run(head, journal.title, 15, bold=True, colour=self.colour)
         sub = self.para(align=WD_ALIGN_PARAGRAPH.CENTER, after=2)
-        issns = "   ".join(x for x in (f"ISSN {journal.print_issn} (Print)" if journal.print_issn else "",
-                                       f"ISSN {journal.e_issn} (Online)" if journal.e_issn else "") if x)
+        from .settings.issn import issn_line
+
+        issns = issn_line(journal)
         self._run(sub, issns, 9)
         contact = self.para(align=WD_ALIGN_PARAGRAPH.CENTER, after=10)
         self._run(contact, "  ·  ".join(x for x in (journal.publisher, journal.address, journal.website,

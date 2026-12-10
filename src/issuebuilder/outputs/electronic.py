@@ -148,8 +148,9 @@ def electronic_issue(plan: Plan, journal: JournalSettings, issue: IssueSettings,
                     bookmarks.add_link(pdf, position + offset, rect, uri=f"mailto:{email}")
 
     authors = "; ".join(a.name for p in plan.placements for a in p.article.authors if a.name)
-    issns = ", ".join(x for x in (f"ISSN {journal.print_issn} (Print)" if journal.print_issn else "",
-                                  f"ISSN {journal.e_issn} (Online)" if journal.e_issn else "") if x)
+    from ..settings.issn import issn_line
+
+    issns = issn_line(journal).replace("   ", ", ")
     bookmarks.set_metadata(
         pdf,
         title=f"{journal.title}, {issue.label}",

@@ -32,7 +32,7 @@ from ..settings.defaults import PAPER_SIZES_MM, SHEET_FOR_BOOKLET, PhysicalSetti
 from ..settings.load_save import IssueFolder, JournalFolder
 from ..settings.models import IssueSettings, JournalSettings
 from ..settings.designs import cover_colors, palette
-from .spine import WrapSize, fits_on_sheet, wrap_size
+from .spine import WrapSize, wrap_size
 from .logo import add_logo
 from .styles import STYLES, build_covers
 
@@ -428,8 +428,8 @@ def _cover_text(journal: JournalSettings, issue: IssueSettings, layout, side: st
             "publisher": journal.publisher,
             "website": journal.website,
             "email": journal.email,
-            "print_issn": f"Print ISSN {journal.print_issn}" if journal.print_issn else "",
-            "online_issn": f"Online ISSN {journal.e_issn}" if journal.e_issn else "",
+            "print_issn": f"p-ISSN {journal.print_issn}" if journal.print_issn else "",
+            "online_issn": f"e-ISSN {journal.e_issn}" if journal.e_issn else "",
             "tagline": journal.cover_tagline,
         }
         positions = issue.cover.detail_positions
@@ -504,8 +504,9 @@ def _cover_text(journal: JournalSettings, issue: IssueSettings, layout, side: st
             page.para(back_heading, size=layout.abstract_pt, bold=True,
                       before=5, after=2, colour=white_text, align=align)
             page.para(back_text, size=layout.abstract_pt - 1, after=5, colour=white_text, align=align)
-        issn = "   ".join(x for x in (f"Print ISSN {journal.print_issn}" if journal.print_issn else "",
-                                       f"Online ISSN {journal.e_issn}" if journal.e_issn else "") if x)
+        from ..settings.issn import issn_line
+
+        issn = issn_line(journal)
         if issn:
             page.para(issn, size=layout.abstract_pt, before=4, colour=white_text, align=align)
         page.para(journal.publisher, size=layout.abstract_pt, before=8, colour=white_text, align=align)
@@ -600,10 +601,29 @@ def cover_pages(journal_folder: JournalFolder, issue_folder: IssueFolder, journa
 
 
 def physical(issue: IssueSettings) -> PhysicalSettings:
+    """Physical values; the sheet thickness comes from the paper's GSM and kind,
+    and the cover card's thickness is added on both sides of the spine."""
+    from .spine import cover_caliper_mm, paper_caliper_mm
+
     p = issue.printing
-    return PhysicalSettings(paper_thickness_mm=p.paper_thickness_mm, glue_allowance_mm=p.glue_allowance_mm,
+    thickness = paper_caliper_mm(p.paper_gsm, p.paper_type) if getattr(p, "paper_gsm", 0) else p.paper_thickness_mm
+    cover = cover_caliper_mm(getattr(p, "cover_gsm", 0)) if getattr(p, "cover_gsm", 0) else 0.0
+    return PhysicalSettings(paper_thickness_mm=thickness, glue_allowance_mm=round(p.glue_allowance_mm + 2 * cover, 3),
                             bleed_mm=p.bleed_mm, unprintable_edge_mm=p.unprintable_edge_mm,
                             min_spine_for_text_mm=p.min_spine_for_text_mm)
+
+
+def journal_thickness(issue: IssueSettings, interior_pages: int) -> dict:
+    """Book-block and spine figures for the screen: sheets, block mm, spine mm."""
+    from .spine import sheet_count, spine_width_mm
+
+    settings = physical(issue)
+    measured = issue.printing.measured_stack_mm or None
+    sheets = sheet_count(interior_pages)
+    block = measured if measured else round(sheets * settings.paper_thickness_mm, 2)
+    return {"sheets": sheets, "sheet_mm": settings.paper_thickness_mm, "block_mm": block,
+            "spine_mm": spine_width_mm(interior_pages, settings.paper_thickness_mm, settings.glue_allowance_mm,
+                                       measured)}
 
 
 def spine_text(journal: JournalSettings, issue: IssueSettings) -> str:
@@ -755,6 +775,32 @@ def staple_cover(covers: CoverPages, issue: IssueSettings, target: Path) -> list
             f"unprintable border ({edge:g} mm); trim or accept a thin white edge."]
 
 
+COVER_SHEETS = {"A3": (420.0, 297.0), "SRA3": (450.0, 320.0), "13x19": (482.6, 330.2)}
+COVER_SHEET_CHOICES = {"auto": "Automatic: A3, or SRA3 when it does not fit", "A3": "A3 (420 × 297 mm)",
+                       "SRA3": "SRA3 (450 × 320 mm)", "13x19": "13 × 19 in (483 × 330 mm)",
+                       "exact": "Exact cover size, with room for the marks"}
+MARK_ROOM = 12.0   # mm around the wrap for crop marks and the information line
+
+
+def cover_sheet(wrap: WrapSize, issue: IssueSettings) -> tuple[str, float, float] | None:
+    """(name, width, height) of the landscape sheet for the complete cover, or None if it does not fit."""
+    choice = getattr(issue.export, "cover_sheet", "auto") or "auto"
+    need_w, need_h = wrap.width_mm + 2 * MARK_ROOM, wrap.height_mm + 2 * MARK_ROOM
+
+    def fits(name: str) -> bool:
+        w, h = COVER_SHEETS[name]
+        return wrap.width_mm + 8 <= w and wrap.height_mm + 8 <= h
+
+    if choice == "exact":
+        return ("exact size", round(need_w, 1), round(need_h, 1))
+    if choice in COVER_SHEETS:
+        return (choice, *COVER_SHEETS[choice]) if fits(choice) else None
+    for name in ("A3", "SRA3", "13x19"):
+        if fits(name):
+            return (name, *COVER_SHEETS[name])
+    return ("exact size", round(need_w, 1), round(need_h, 1))
+
+
 def glue_cover(covers: CoverPages, journal: JournalSettings, issue: IssueSettings, interior_pages: int,
                folder: Path, name: str) -> tuple[list[Path], list[str], WrapSize]:
     """Flat wrap with spine for professional binding."""
@@ -776,8 +822,11 @@ def glue_cover(covers: CoverPages, journal: JournalSettings, issue: IssueSetting
             notes.append(f"The spine could not be made: {problem}")
 
     files: list[Path] = []
-    if fits_on_sheet(wrap, "A3"):
-        sheet_w, sheet_h = PAPER_SIZES_MM["A3"][1], PAPER_SIZES_MM["A3"][0]  # landscape
+    sheet = cover_sheet(wrap, issue)
+    if sheet is not None and getattr(issue.export, "complete_cover", True):
+        sheet_name, sheet_w, sheet_h = sheet          # landscape
+        if sheet_name != "A3":
+            notes.append(f"Complete cover on {sheet_name} ({sheet_w:g} × {sheet_h:g} mm).")
         ox, oy = (sheet_w - wrap.width_mm) / 2, (sheet_h - wrap.height_mm) / 2  # wrap's lower-left corner
         # Covers are stretched over the bleed so colour reaches beyond the trim line.
         back_rect = (_mm(ox), _mm(oy), _mm(ox + bleed + page_w), _mm(oy + wrap.height_mm))
@@ -829,8 +878,10 @@ def glue_cover(covers: CoverPages, journal: JournalSettings, issue: IssueSetting
             (folder / f".{label}_bleed.pdf").unlink(missing_ok=True)
         files.append(target)
     else:
-        notes.append(f"The {issue.layout.page_size} wrap ({wrap.width_mm:g} mm wide) does not fit on A3: "
-                     "front and back covers and a spine strip are given as separate pages.")
+        if getattr(issue.export, "complete_cover", True):
+            notes.append(f"The complete cover ({wrap.width_mm:g} × {wrap.height_mm:g} mm) does not fit on the chosen "
+                         "sheet: front and back covers and a spine strip are given as separate pages. Choose a "
+                         "larger sheet (SRA3, 13 × 19 in, or the exact size) on the Export screen.")
         # Spine strip on its own page
         strip = io.BytesIO()
         c = canvas.Canvas(strip, pagesize=(_mm(spine + 20), _mm(page_h + 20)))

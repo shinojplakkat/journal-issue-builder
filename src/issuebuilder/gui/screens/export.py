@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QGridLayout, QGroup
 from ...checks.validation import check_issue
 from ...outputs.export import run_export
 from ...tools.ghostscript import pdfa_support
-from ..common import AppState, Worker, ask, error, int_spin, open_file, open_folder
+from ..common import AppState, Worker, ask, combo, error, int_spin, open_file, open_folder, set_combo
 
 
 class ExportScreen(QWidget):
@@ -23,7 +23,7 @@ class ExportScreen(QWidget):
 
         outputs = QGroupBox("Outputs")
         outputs.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
-        outputs.setMaximumHeight(185)
+        outputs.setMaximumHeight(205)
         out_layout = QGridLayout(outputs)
         out_layout.setContentsMargins(10, 6, 10, 6)
         out_layout.setHorizontalSpacing(18)
@@ -36,6 +36,8 @@ class ExportScreen(QWidget):
             ("pdfa_electronic", "PDF/A-2b copy", "Optional archival copy; needs Ghostscript and an sRGB ICC profile."),
             ("print_interior", "Print interior", "Create the print interior PDF."),
             ("print_cover", "Print cover", "Create the print cover PDF."),
+            ("complete_cover", "Complete cover (front, spine, back on one sheet)",
+             "Glue binding: the whole cover on one sheet with trim and fold marks. Off: separate pages."),
             ("proof_watermark", "PROOF watermark", "For author proofs; switch off for final export."),
             ("publishing_files", "Publishing and indexing files",
              "Zenodo upload sets (for DOIs), DOAJ XML, article list (CSV), RIS and BibTeX citations, JATS XML."),
@@ -55,6 +57,13 @@ class ExportScreen(QWidget):
         limits.addSpacing(16)
         limits.addWidget(QLabel("Minimum print image resolution (dpi)"))
         limits.addWidget(self.image_dpi)
+        limits.addSpacing(16)
+        from ...cover.wrap import COVER_SHEET_CHOICES
+
+        self.cover_sheet = combo(list(COVER_SHEET_CHOICES.items()))
+        limits.addWidget(QLabel("Cover sheet"))
+        limits.addWidget(self.cover_sheet)
+        self.cover_sheet.currentIndexChanged.connect(self.save_options)
         limits.addStretch()
         out_layout.addLayout(limits, 3, 0, 1, 4)
         self.abstract_limit.valueChanged.connect(self.save_options)
@@ -150,6 +159,9 @@ class ExportScreen(QWidget):
         self.image_dpi.blockSignals(True)
         self.abstract_limit.setValue(export.abstract_word_limit)
         self.image_dpi.setValue(export.min_image_dpi)
+        self.cover_sheet.blockSignals(True)
+        set_combo(self.cover_sheet, export.cover_sheet)
+        self.cover_sheet.blockSignals(False)
         self.abstract_limit.blockSignals(False)
         self.image_dpi.blockSignals(False)
         self.findings.setRowCount(0)
@@ -162,6 +174,7 @@ class ExportScreen(QWidget):
             setattr(s.export, key, box.isChecked())
         s.export.abstract_word_limit = self.abstract_limit.value()
         s.export.min_image_dpi = self.image_dpi.value()
+        s.export.cover_sheet = self.cover_sheet.currentData() or "auto"
         self.state.issue.save(s)
 
     def show_findings(self, findings) -> None:

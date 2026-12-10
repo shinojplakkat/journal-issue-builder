@@ -8,11 +8,11 @@ from pathlib import Path
 
 from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPen, QPixmap
-from PySide6.QtWidgets import (QCheckBox, QColorDialog, QFileDialog, QFormLayout, QGridLayout, QGroupBox,
+from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QFileDialog, QFormLayout, QGridLayout, QGroupBox,
                                QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QStackedWidget,
                                QVBoxLayout, QWidget)
 
-from ...cover.spine import fits_on_sheet, wrap_size
+from ...cover.spine import wrap_size
 from ...cover.logo import TOP_LOGO_MAX_HEIGHT, TOP_LOGO_TOP_INSET
 from ...cover.wrap import physical
 from ...settings.models import GLUE, STAPLE, PrintSettings
@@ -367,8 +367,33 @@ class CoverPrintScreen(QWidget):
             row.addWidget(colour)
             self.paper_profiles[paper] = (duplex, flip, colour)
             form.addRow(f"{paper} paper profile", row)
-        form.addRow("Paper thickness per sheet", self.thickness)
-        form.addRow("Measured stack thickness (0 = not measured)", self.stack)
+        from ...cover.spine import COVER_GSM_CHOICES, GSM_CHOICES, PAPER_TYPES
+
+        self.paper_gsm = QComboBox()
+        self.paper_gsm.setEditable(True)
+        self.paper_gsm.addItems([str(g) for g in GSM_CHOICES])
+        self.paper_type = combo([(key, label) for key, (label, _f) in PAPER_TYPES.items()])
+        self.cover_gsm = QComboBox()
+        self.cover_gsm.setEditable(True)
+        self.cover_gsm.addItems([str(g) for g in COVER_GSM_CHOICES])
+        gsm_row = QHBoxLayout()
+        gsm_row.addWidget(self.paper_gsm)
+        gsm_row.addWidget(QLabel("GSM"))
+        gsm_row.addWidget(self.paper_type, 1)
+        form.addRow("Inside pages: paper", gsm_row)
+        cover_row = QHBoxLayout()
+        cover_row.addWidget(self.cover_gsm)
+        cover_row.addWidget(QLabel("GSM"))
+        cover_row.addStretch()
+        form.addRow("Cover card", cover_row)
+        self.thickness.setReadOnly(True)
+        self.thickness.setToolTip("Worked out from the paper's GSM and kind.")
+        form.addRow("One sheet is about", self.thickness)
+        form.addRow("Measured thickness of a printed copy (0 = not measured; replaces the calculation)",
+                    self.stack)
+        for box in (self.paper_gsm, self.cover_gsm):
+            box.currentTextChanged.connect(self._paper_changed)
+        self.paper_type.currentIndexChanged.connect(self._paper_changed)
         form.addRow("Glue allowance", self.glue)
         form.addRow("Bleed (glue cover)", self.bleed)
         form.addRow("Printer's unprintable edge", self.edge)
@@ -451,6 +476,10 @@ class CoverPrintScreen(QWidget):
             set_combo(flip, profile.get("flip_edge", "long" if paper == "A5" else "short"))
             set_combo(colour, profile.get("color_mode", "grayscale" if p.grayscale else "color"))
         self.thickness.setValue(p.paper_thickness_mm)
+        self.paper_gsm.setCurrentText(f"{p.paper_gsm:g}")
+        set_combo(self.paper_type, p.paper_type)
+        self.cover_gsm.setCurrentText(f"{p.cover_gsm:g}")
+        self._paper_changed()
         self.glue.setValue(p.glue_allowance_mm)
         self.bleed.setValue(p.bleed_mm)
         self.stack.setValue(p.measured_stack_mm)
@@ -483,7 +512,12 @@ class CoverPrintScreen(QWidget):
                     "color_mode": colour.currentData()}
             for paper, (duplex, flip, colour) in self.paper_profiles.items()
         }
-        p.paper_thickness_mm = self.thickness.value()
+        p.paper_gsm = self._number(self.paper_gsm, p.paper_gsm)
+        p.paper_type = self.paper_type.currentData() or "ordinary"
+        p.cover_gsm = self._number(self.cover_gsm, p.cover_gsm)
+        from ...cover.spine import paper_caliper_mm
+
+        p.paper_thickness_mm = paper_caliper_mm(p.paper_gsm, p.paper_type) or self.thickness.value()
         p.glue_allowance_mm = self.glue.value()
         p.bleed_mm = self.bleed.value()
         p.measured_stack_mm = self.stack.value()
@@ -520,15 +554,39 @@ class CoverPrintScreen(QWidget):
         self.state.message.emit("Cover and print settings saved")
         info(self, "Saved", "Cover and print settings saved.")
 
+    @staticmethod
+    def _number(box, fallback: float) -> float:
+        try:
+            value = float(box.currentText().strip().replace(",", "."))
+            return value if 20 <= value <= 600 else fallback
+        except ValueError:
+            return fallback
+
+    def _paper_changed(self, *_args) -> None:
+        from ...cover.spine import paper_caliper_mm
+
+        self.thickness.setValue(paper_caliper_mm(self._number(self.paper_gsm, 80),
+                                                 self.paper_type.currentData() or "ordinary"))
+        self.calculate()
+
     def calculate(self) -> None:
         if self.state.issue is None:
             return
+        from ...cover.wrap import COVER_SHEETS, cover_sheet, journal_thickness
+
         s = self.collect()
         wrap = wrap_size(s.layout.page_size, self.pages.value(), physical(s),
                          measured_stack_mm=s.printing.measured_stack_mm or None)
-        text = (f"Spine {wrap.spine_mm:g} mm. Glue cover wrap {wrap.width_mm:g} × {wrap.height_mm:g} mm "
-                f"(with {wrap.bleed_mm:g} mm bleed). ")
-        text += "Fits on A3." if fits_on_sheet(wrap, "A3") else "Too wide for A3: separate cover pages will be made."
+        figures = journal_thickness(s, self.pages.value())
+        text = (f"{figures['sheets']} sheets of about {figures['sheet_mm']:g} mm: the journal is about "
+                f"{figures['block_mm']:g} mm thick. Spine {wrap.spine_mm:g} mm (with the cover card and glue). "
+                f"Complete cover {wrap.width_mm:g} × {wrap.height_mm:g} mm (with {wrap.bleed_mm:g} mm bleed). ")
+        sheet = cover_sheet(wrap, s)
+        if sheet is None:
+            text += "It does not fit the sheet chosen on the Export screen: separate cover pages will be made."
+        else:
+            text += f"Printed on {sheet[0]}" + (f" ({sheet[1]:g} × {sheet[2]:g} mm)." if sheet[0] not in COVER_SHEETS
+                                                  else ".")
         if not wrap.spine_text_allowed:
             text += " Spine too thin for text: it will be left blank."
         self.result.setText(text)

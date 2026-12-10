@@ -163,20 +163,61 @@ def _rect(colour: str, x: float, y: float, w: float, h: float, alpha: float = 1.
 
 
 def _logo(path: Path | None, x: float, y: float, size: float):
+    """The logo in a size x size (mm) square, centred in it. build_covers swaps the
+    file for one prepared for the place (own shape, colour, outline)."""
     def draw(c, *_):
-        if path is None or not Path(path).is_file():
+        source = draw.prepared or draw.path
+        if source is None or not Path(source).is_file():
             return
-        reader = ImageReader(str(path))
+        reader = ImageReader(str(source))
         iw, ih = reader.getSize()
         scale = min(_mm(size) / iw, _mm(size) / ih)
-        c.drawImage(reader, _mm(x), _mm(y), iw * scale, ih * scale, mask="auto")
+        dw, dh = iw * scale, ih * scale
+        c.drawImage(reader, _mm(x) + (_mm(size) - dw) / 2, _mm(y) + (_mm(size) - dh) / 2, dw, dh, mask="auto")
+    draw.is_logo = True
+    draw.path, draw.prepared, draw.box = path, None, (x, y, size)
     return draw
 
 
+def _background_under(design: Design, width_mm: float, height_mm: float, box: tuple) -> str:
+    """The average colour under a box of the design's shapes (logos left out)."""
+    import pypdfium2 as pdfium
+
+    shapes = Design(background=design.background,
+                    shapes=[f for f in design.shapes if not getattr(f, "is_logo", False)])
+    pdf = pdfium.PdfDocument(_shapes_pdf(shapes, width_mm, height_mm))
+    try:
+        scale = 2.0
+        image = pdf[0].render(scale=scale).to_pil().convert("RGB")
+    finally:
+        pdf.close()
+    x, y, size = box
+    px = lambda mm: int(_mm(mm) * scale)
+    top = image.height - px(y + size)
+    crop = image.crop((max(0, px(x)), max(0, top), min(image.width, px(x + size)),
+                       min(image.height, image.height - px(y))))
+    if crop.width < 1 or crop.height < 1:
+        return design.background
+    r, g, b = crop.resize((1, 1)).getpixel((0, 0))
+    return f"#{r:02X}{g:02X}{b:02X}"
+
+
+def prepare_logos(design: Design, side: str, journal: JournalSettings, width_mm: float, height_mm: float) -> None:
+    from ..logo import for_place
+
+    for shape in design.shapes:
+        if getattr(shape, "is_logo", False) and shape.path is not None:
+            try:
+                background = _background_under(design, width_mm, height_mm, shape.box)
+            except Exception:
+                background = design.background
+            shape.prepared = for_place(journal, side, Path(shape.path), background)
+
+
 def _issn(journal: JournalSettings) -> str:
-    parts = [f"ISSN {journal.print_issn} (Print)" if journal.print_issn else "",
-             f"ISSN {journal.e_issn} (Online)" if journal.e_issn else ""]
-    return "   ".join(p for p in parts if p)
+    from ..settings.issn import issn_line
+
+    return issn_line(journal)
 
 
 def _issue_line(issue: IssueSettings) -> str:
@@ -484,6 +525,91 @@ def _photo(journal, W, H, k, m, primary, accent, title_colour, head, logo, front
     return front, back
 
 
+BACK_DESIGNS = {
+    "style": "As in the cover design",
+    "about": "About the journal and the contents",
+    "contact": "Logo, publisher and address only",
+    "notes": "Aims and scope, and notes for authors",
+    "picture": "Back picture with a short text band",
+}
+BACK_LOGO_POSITIONS = {"none": "No logo", "bottom_center": "Bottom centre", "bottom_left": "Bottom left",
+                       "bottom_right": "Bottom right"}
+
+
+def back_cover(journal: JournalSettings, issue: IssueSettings, articles: list[Article], back: Design,
+               back_picture: Path | None, logo: Path | None) -> Design:
+    """The back cover design chosen on its own, and the logo with the address."""
+    W, H = PAPER_SIZES_MM[issue.layout.page_size]
+    primary, accent, pale = palette(journal)
+    head = journal.cover_title_font or issue.layout.heading_font
+    k = W / 152.4
+    m = 12 * k
+    parts = getattr(journal, "cover_parts", {}) or {}
+    show = lambda key: bool(parts.get(key, True))       # noqa: E731
+    titles = [a for a in articles if a.import_status == "ok"] if show("back_contents") else []
+    about = (journal.back_cover_text or journal.aims_scope) if show("back_about") else ""
+    contact = [x for x in (journal.publisher, journal.address, journal.website, journal.email) if x] \
+        if show("back_contact") else []
+    choice = getattr(journal, "back_design", "style") or "style"
+    if choice == "about":
+        back = Design(background=pale, shapes=[_rect(primary, 0, 0, W, 20 * k)])
+        back.boxes = [TextBox("back_main", m, 30 * k, W - 2 * m, H - 46 * k, [
+            Line(journal.title, 13 * k, bold=True, colour=primary, align="center", font=head, after=8),
+            Line("About the journal" if about else "", 9.5 * k, bold=True, colour=primary, font=head, after=1),
+            Line(about, 8 * k, colour="#222222", align="justify", after=8),
+            Line("In this issue" if titles else "", 9.5 * k, bold=True, colour=primary, font=head, after=1),
+            *_contents_lines(titles, "#222222", 8 * k)]),
+            TextBox("back_foot", m, 3 * k, W - 2 * m, 15 * k, [
+                Line(_issn(journal) if show("back_issn") else "", 7 * k, colour="#FFFFFF", align="center", after=1),
+                Line("  ·  ".join(contact[:1] + contact[2:]), 7 * k, colour="#FFFFFF", align="center")])]
+    elif choice == "contact":
+        back = Design(background=pale, shapes=[_rect(primary, 0, 0, W, 8 * k), _rect(accent, W / 2 - 15 * k,
+                                                                                     H * 0.42, 30 * k, 0.8 * k)])
+        back.boxes = [TextBox("back_main", m, H * 0.12, W - 2 * m, H * 0.28, [
+            Line(journal.title, 13 * k, bold=True, colour=primary, align="center", font=head, after=6),
+            *[Line(line, 9 * k, colour="#333333", align="center", after=2) for line in contact],
+            Line(_issn(journal) if show("back_issn") else "", 8 * k, colour="#333333", align="center",
+                 before=4)])]
+        if logo is not None and getattr(journal, "back_logo_position", "none") == "none":
+            back.shapes.append(_logo(logo, W / 2 - 16 * k, H * 0.50, 32 * k))
+    elif choice == "notes":
+        notes_text = journal.notes_for_authors if show("back_notes") else ""
+        back = Design(background="#FFFFFF", shapes=[_rect(primary, 0, H - 10 * k, W, 10 * k),
+                                                    _rect(primary, 0, 0, W, 16 * k)])
+        back.boxes = [TextBox("back_main", m, 24 * k, W - 2 * m, H - 42 * k, [
+            Line(journal.title, 12 * k, bold=True, colour=primary, align="center", font=head, after=8),
+            Line("Aims and scope" if about else "", 9.5 * k, bold=True, colour=accent, font=head, after=1),
+            Line(about, 8 * k, colour="#222222", align="justify", after=8),
+            Line("Notes for authors" if notes_text else "", 9.5 * k, bold=True, colour=accent, font=head,
+                 after=1),
+            Line(notes_text, 8 * k, colour="#222222", align="justify")]),
+            TextBox("back_foot", m, 2 * k, W - 2 * m, 12 * k, [
+                Line("  ·  ".join(x for x in ([_issn(journal)] if show("back_issn") else []) + contact[2:] if x),
+                     7 * k, colour="#FFFFFF", align="center")])]
+    elif choice == "picture":
+        band = H * 0.26
+        back = Design(background=primary, shapes=[_picture(back_picture, 0, 0, W, H),
+                                                  _rect("#000000", 0, 0, W, band, 0.6)])
+        back.boxes = [TextBox("back_main", m, 4 * k, W - 2 * m, band - 8 * k, [
+            Line(journal.title, 12 * k, bold=True, colour="#FFFFFF", align="center", font=head, after=4),
+            Line((about[:260] + "…") if len(about) > 260 else about, 7.5 * k, colour="#EEEEEE",
+                 align="center", after=4),
+            Line("  ·  ".join(contact), 7 * k, colour="#DDDDDD", align="center")])]
+    position = getattr(journal, "back_logo_position", "none") or "none"
+    if logo is not None and position != "none":
+        size = 16 * k
+        x = {"bottom_left": m, "bottom_right": W - m - size}.get(position, W / 2 - size / 2)
+        foot = max((b.y + b.h for b in back.boxes if b.name == "back_foot"), default=0)
+        back.shapes.append(_logo(logo, x, foot + 3 * k, size))
+        if journal.address and not any(journal.address in line.text for b in back.boxes for line in b.lines):
+            align = {"bottom_left": "left", "bottom_right": "right"}.get(position, "center")
+            ax = m if align != "right" else W / 2
+            back.boxes.append(TextBox("back_address", ax if align != "center" else m, foot + 3 * k + size + 1 * k,
+                                      (W / 2 - m) if align != "center" else W - 2 * m, 9 * k,
+                                      [Line(journal.address, 7 * k, colour="#333333", align=align)]))
+    return back
+
+
 def build_covers(style: str, journal: JournalSettings, issue: IssueSettings, articles: list[Article],
                  folder: Path, front_picture: Path | None, back_picture: Path | None,
                  logo: Path | None) -> tuple[Path, Path, list[str]]:
@@ -491,8 +617,12 @@ def build_covers(style: str, journal: JournalSettings, issue: IssueSettings, art
     W, H = PAPER_SIZES_MM[issue.layout.page_size]
     folder.mkdir(parents=True, exist_ok=True)
     front, back = designs(style, journal, issue, articles, front_picture, back_picture, logo)
-    if back_picture is not None and Path(back_picture).is_file():
+    if back_picture is not None and Path(back_picture).is_file() \
+            and (getattr(journal, "back_design", "style") or "style") == "style":
         back = Design(background="#FFFFFF", shapes=[_picture(back_picture, 0, 0, W, H)])
+    back = back_cover(journal, issue, articles, back, back_picture, logo)
+    prepare_logos(front, "front", journal, W, H)
+    prepare_logos(back, "back", journal, W, H)
     boxes = front.boxes + back.boxes
     sources = {box.name: _box_document(box, issue.layout.body_font, issue.layout.indic_font,
                                        folder / f"{box.name}.docx") for box in boxes}

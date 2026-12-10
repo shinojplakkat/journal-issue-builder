@@ -107,12 +107,9 @@ def _issue_line(issue: IssueSettings) -> str:
 
 
 def _issn_line(journal: JournalSettings) -> str:
-    parts = []
-    if journal.print_issn:
-        parts.append(f"ISSN {journal.print_issn} (Print)")
-    if journal.e_issn:
-        parts.append(f"ISSN {journal.e_issn} (Online)")
-    return "   ".join(parts)
+    from ..settings.issn import issn_line
+
+    return issn_line(journal)
 
 
 # --------------------------------------------------------------------------- pages

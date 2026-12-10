@@ -130,6 +130,15 @@ class JournalSettings(Record):
     spine_show_logo: bool = False
     spine_background: str = ""         # empty = the design's main colour
     spine_text_color: str = "#FFFFFF"
+    # 0.13: logo, back cover, language, labels, ISSN labels, style set
+    logo_outline: bool = True
+    logo_colours: dict[str, str] = field(default_factory=dict)   # front/back/spine/pages -> original/auto/#hex
+    back_logo_position: str = "none"   # none, bottom_center, bottom_left, bottom_right
+    back_design: str = "style"         # style, about, contact, notes, picture
+    language: str = "bilingual"        # en, ml or bilingual
+    labels_ml: dict[str, str] = field(default_factory=dict)      # Malayalam wording typed by the editors
+    issn_labels: str = "p"             # p (p-ISSN / e-ISSN), words, brackets
+    style_set: str = ""                # last ready-made style chosen (for the gallery)
 
 
 # --------------------------------------------------------------------------- issue settings
@@ -169,6 +178,7 @@ class LayoutSettings(Record):
     show_keywords: bool = True
     cite_mla: bool = False            # "How to cite this article" in MLA 9
     cite_apa: bool = False            # ... and/or APA 7
+    contents_style: str = "dots"      # dots, right, number_first, line, dash
     # A very small journal logo on the pages (0.12).
     page_logo_every_page: bool = False
     page_logo_first_page: bool = False
@@ -243,6 +253,10 @@ class PrintSettings(Record):
     gutter_glue_mm: float = 12
     grayscale: bool = True
     paper_thickness_mm: float = 0.1
+    # 0.13: paper by GSM and type; the thickness above is worked out from them
+    paper_gsm: float = 80
+    paper_type: str = "ordinary"      # ordinary, acid_free, art (coated)
+    cover_gsm: float = 300
     glue_allowance_mm: float = 0.5
     bleed_mm: float = 3
     unprintable_edge_mm: float = 5
@@ -284,6 +298,8 @@ class ExportSettings(Record):
     include_covers_in_electronic: bool = True
     print_interior: bool = True
     print_cover: bool = True
+    complete_cover: bool = True        # front, spine and back on one sheet (any binding)
+    cover_sheet: str = "auto"          # auto (A3, else SRA3), A3, SRA3, 13x19, exact
     proof_watermark: bool = False
     publishing_files: bool = True     # Zenodo upload sets, DOAJ XML, CSV, RIS, BibTeX, JATS
     tagged_pdf: bool = True           # accessible (tagged) article PDFs from LibreOffice
@@ -308,6 +324,7 @@ class IssueSettings(Record):
     printing: PrintSettings = field(default_factory=PrintSettings)
     cover: CoverSettings = field(default_factory=CoverSettings)
     export: ExportSettings = field(default_factory=ExportSettings)
+    language: str = "auto"         # auto, en, ml, mixed (settings/labels.py)
 
     @property
     def slug(self) -> str:
