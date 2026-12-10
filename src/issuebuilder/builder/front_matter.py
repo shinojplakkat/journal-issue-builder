@@ -21,6 +21,7 @@ from docx.shared import Mm, Pt, RGBColor
 from ..settings.defaults import PAPER_SIZES_MM
 from ..settings.models import Article, IssueSettings, JournalSettings, LayoutSettings
 from ..settings.designs import palette
+from ..settings import labels as L
 from ..settings.script_fonts import script_font, scripts_in
 from ..tools import libreoffice
 from .word_layout import set_run_font, set_style_font, setup_pages, text_width_mm
@@ -102,10 +103,6 @@ class Page:
         return path
 
 
-def _issue_line(issue: IssueSettings) -> str:
-    return f"Volume {issue.volume}  •  Issue {issue.number}  •  {issue.month} {issue.year}"
-
-
 def _issn_line(journal: JournalSettings) -> str:
     from ..settings.issn import issn_line
 
@@ -128,7 +125,7 @@ def title_page(journal: JournalSettings, issue: IssueSettings, layout: LayoutSet
     if journal.cover_tagline:
         page.para(journal.cover_tagline, size=layout.abstract_pt, italic=True, after=8,
                   colour=page.accent)
-    page.para(_issue_line(issue), size=layout.body_pt + 1, before=18, after=4)
+    page.para(L.issue_line(journal, issue), size=layout.body_pt + 1, before=18, after=4)
     page.para(_issn_line(journal), size=layout.abstract_pt, after=4)
     page.para(journal.publisher, size=layout.body_pt, bold=True, before=height * 0.25 * 2.83)
     if journal.address:
@@ -143,7 +140,7 @@ def imprint_page(journal: JournalSettings, issue: IssueSettings, layout: LayoutS
     page = Page(layout, journal)
     small = layout.abstract_pt
     page.para(journal.title, size=layout.body_pt, bold=True, align=LEFT, after=2, colour=page.primary)
-    page.para(f"{journal.frequency} journal  •  {_issue_line(issue)}", size=small, align=LEFT, after=2)
+    page.para(f"{journal.frequency} journal  •  {L.issue_line(journal, issue)}", size=small, align=LEFT, after=2)
     page.para(_issn_line(journal), size=small, align=LEFT, after=10)
     for heading, text in (
         ("Publisher", "\n".join(x for x in (journal.publisher, journal.address) if x)),
@@ -165,24 +162,24 @@ def imprint_page(journal: JournalSettings, issue: IssueSettings, layout: LayoutS
     return page
 
 
-def masthead_page(journal: JournalSettings, layout: LayoutSettings) -> Page:
+def masthead_page(journal: JournalSettings, layout: LayoutSettings, issue: IssueSettings | None = None) -> Page:
     page = Page(layout, journal)
     page.para(journal.title, size=layout.body_pt, bold=True, after=3, colour=page.primary)
     if journal.print_issn or journal.e_issn:
         page.para(_issn_line(journal), size=layout.abstract_pt, after=2)
     if journal.website:
         page.para(journal.website, size=layout.abstract_pt, after=8)
-    page.para(journal.editorial_heading or "Editorial Board", size=layout.h1_pt + 1, bold=True,
+    page.para(L.label("editorial_board", journal, issue), size=layout.h1_pt + 1, bold=True,
               font=layout.heading_font, after=12, colour=page.primary)
     if journal.editor_in_chief:
-        page.para("Editor-in-Chief", size=layout.abstract_pt, bold=True, before=4)
+        page.para(L.label("editor_in_chief", journal, issue), size=layout.abstract_pt, bold=True, before=4)
         page.para(journal.editor_in_chief, size=layout.body_pt)
     if journal.editors:
-        page.para("Editors", size=layout.abstract_pt, bold=True, before=10)
+        page.para(L.label("editors", journal, issue), size=layout.abstract_pt, bold=True, before=10)
         for name in journal.editors:
             page.para(name, size=layout.body_pt)
     if journal.board:
-        page.para("Editorial Board", size=layout.abstract_pt, bold=True, before=10, after=4)
+        page.para(L.label("editorial_board", journal, issue), size=layout.abstract_pt, bold=True, before=10, after=4)
         for member in journal.board:
             p = page.para(align=CENTER, after=3)
             page.run(p, member.name, layout.body_pt)
@@ -196,10 +193,11 @@ def masthead_page(journal: JournalSettings, layout: LayoutSettings) -> Page:
 def contents_page(journal: JournalSettings, issue: IssueSettings, layout: LayoutSettings,
                   entries: list[ContentsEntry]) -> Page:
     page = Page(layout, journal)
-    page.para(journal.contents_heading or "Contents", size=layout.h1_pt + 2, bold=True,
+    page.para(L.label("contents", journal, issue), size=layout.h1_pt + 2, bold=True,
               font=layout.heading_font, after=4, colour=page.primary)
-    page.para(_issue_line(issue), size=layout.abstract_pt, after=12)
+    page.para(L.issue_line(journal, issue), size=layout.abstract_pt, after=12)
     tab_at = Mm(page.text_width)
+    style = getattr(layout, "contents_style", "dots") or "dots"
     kinds = {e.kind for e in entries}
     previous_kind = None
     for entry in entries:
@@ -207,14 +205,45 @@ def contents_page(journal: JournalSettings, issue: IssueSettings, layout: Layout
             page.para(_plural(entry.kind).upper(), size=layout.abstract_pt - 0.5, bold=True,
                       font=layout.heading_font, align=LEFT, before=8, after=3, colour=page.accent)
             previous_kind = entry.kind
-        p = page.para(align=LEFT, before=5)
-        p.paragraph_format.tab_stops.add_tab_stop(tab_at, WD_TAB_ALIGNMENT.RIGHT, WD_TAB_LEADER.DOTS)
-        p.paragraph_format.right_indent = Mm(0)
-        p.paragraph_format.keep_with_next = True
-        page.run(p, entry.title + "\t" + entry.page, layout.abstract_pt + 0.5)
-        if entry.authors:
-            page.para(entry.authors, size=layout.abstract_pt - 0.5, italic=True, align=LEFT)
+        _contents_entry(page, layout, entry, style, tab_at)
     return page
+
+
+CONTENTS_STYLES = {
+    "dots": "Title, dots, page number at the right",
+    "right": "Title, page number at the right (no dots)",
+    "number_first": "Page number first, then the title",
+    "line": "Title, thin line, page number",
+    "dash": "Title – page number",
+}
+
+
+def _contents_entry(page: "Page", layout: LayoutSettings, entry: ContentsEntry, style: str, tab_at) -> None:
+    size = layout.abstract_pt + 0.5
+    p = page.para(align=LEFT, before=5)
+    p.paragraph_format.right_indent = Mm(0)
+    p.paragraph_format.keep_with_next = True
+    tabs = p.paragraph_format.tab_stops
+    author_indent = None
+    if style == "number_first":
+        tabs.add_tab_stop(Mm(12), WD_TAB_ALIGNMENT.LEFT)
+        p.paragraph_format.left_indent = Mm(12)
+        p.paragraph_format.first_line_indent = Mm(-12)
+        page.run(p, entry.page, size, bold=True)
+        page.run(p, "\t" + entry.title, size)
+        author_indent = Mm(12)
+    elif style == "dash":
+        page.run(p, entry.title, size)
+        if entry.page:
+            page.run(p, "  –  " + entry.page, size, bold=True)
+    else:
+        leader = {"dots": WD_TAB_LEADER.DOTS, "line": WD_TAB_LEADER.LINES}.get(style, WD_TAB_LEADER.SPACES)
+        tabs.add_tab_stop(tab_at, WD_TAB_ALIGNMENT.RIGHT, leader)
+        page.run(p, entry.title + "\t" + entry.page, size)
+    if entry.authors:
+        a = page.para(entry.authors, size=layout.abstract_pt - 0.5, italic=True, align=LEFT)
+        if author_indent is not None:
+            a.paragraph_format.left_indent = author_indent
 
 
 def _plural(kind: str) -> str:
@@ -259,17 +288,17 @@ def offprint_details_page(journal: JournalSettings, issue: IssueSettings, layout
     small = layout.abstract_pt
     page.para("OFFPRINT", size=small, bold=True, font=layout.heading_font, after=8)
     page.para(journal.title, size=layout.body_pt + 1, bold=True, after=2)
-    page.para(_issue_line(issue), size=small, after=2)
+    page.para(L.issue_line(journal, issue), size=small, after=2)
     page.para(_issn_line(journal), size=small, after=12)
     if journal.editor_in_chief:
-        page.para("Editor-in-Chief", size=small, bold=True, after=1)
+        page.para(L.label("editor_in_chief", journal, issue), size=small, bold=True, after=1)
         page.para(journal.editor_in_chief, size=small - 1, after=3)
     if journal.editors:
-        page.para("Editors", size=small, bold=True, after=1)
+        page.para(L.label("editors", journal, issue), size=small, bold=True, after=1)
         for editor in journal.editors:
             page.para(editor, size=small - 1, after=1)
     if journal.board:
-        page.para("Editorial Board", size=small, bold=True, before=2, after=3)
+        page.para(L.label("editorial_board", journal, issue), size=small, bold=True, before=2, after=3)
         for member in journal.board:
             detail = ", ".join(x for x in (member.role, member.institution) if x)
             page.para(member.name + (f" — {detail}" if detail else ""), size=small - 1, after=1)
@@ -305,7 +334,7 @@ def generated_front_cover(journal: JournalSettings, issue: IssueSettings, layout
     if journal.cover_tagline:
         page.para(journal.cover_tagline, size=layout.abstract_pt, italic=True, after=8,
                   colour=page.accent)
-    page.para(_issue_line(issue), size=layout.body_pt + 1, before=10)
+    page.para(L.issue_line(journal, issue), size=layout.body_pt + 1, before=10)
     if logo:
         page.picture(logo, 28, before=height * 0.12 * 2.83)
     page.para(journal.publisher, size=layout.body_pt, bold=True, before=20)
@@ -319,7 +348,7 @@ def generated_back_cover(journal: JournalSettings, issue: IssueSettings, layout:
         page.para(journal.back_cover_text, size=layout.abstract_pt, align=JUSTIFY, after=10,
                   colour=page.accent)
     if journal.aims_scope:
-        page.para("Aims and Scope", size=layout.abstract_pt, bold=True, before=6, after=2)
+        page.para(L.label("aims_scope", journal, issue), size=layout.abstract_pt, bold=True, before=6, after=2)
         page.para(journal.aims_scope, size=layout.abstract_pt, align=JUSTIFY)
     page.para(_issn_line(journal), size=layout.abstract_pt, before=20)
     for line in (journal.publisher, journal.address, journal.website, journal.email):

@@ -702,7 +702,9 @@ def first_page(document, article: Article, layout: LayoutSettings, front: dict, 
 
     # Dates and DOI (blueprint M6), then "How to cite".
     info = []
-    dates = [f"{k.capitalize()}: {v}" for k, v in article.dates.items() if v] if layout.show_dates else []
+    words = getattr(article, "page_labels", None) or {}
+    dates = ([f"{words.get(k, k.capitalize())}: {v}" for k, v in article.dates.items() if v]
+             if layout.show_dates else [])
     anchor = last
     lines = []
     if dates:
@@ -726,7 +728,7 @@ def first_page(document, article: Article, layout: LayoutSettings, front: dict, 
         styles.append(("APA", pieces["apa"]))
     if styles:
         cite_anchor = anchor
-        cite_anchor = _new_paragraph(cite_anchor, parent, [("How to cite this article", False)], layout,
+        cite_anchor = _new_paragraph(cite_anchor, parent, [(words.get("how_to_cite", "How to cite this article"), False)], layout,
                                      layout.ref_pt, WD_ALIGN_PARAGRAPH.LEFT, bold=True, before_pt=8)
         cite.append(cite_anchor)
         for name, style_pieces in styles:

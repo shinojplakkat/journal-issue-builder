@@ -83,6 +83,14 @@ def make_plan(journal_folder: JournalFolder, issue_folder: IssueFolder,
     settings = issue_folder.load()
     layout = settings.layout
     articles = issue_folder.load_articles(settings)
+    from ..settings.labels import article_labels, label, resolve
+
+    settings.resolved_language = resolve(articles)
+    for a in articles:
+        try:
+            a.page_labels = article_labels(journal, a)
+        except Exception:
+            a.page_labels = {}
     citing = layout.cite_mla or layout.cite_apa
     if citing:
         from .. import citation
@@ -90,7 +98,15 @@ def make_plan(journal_folder: JournalFolder, issue_folder: IssueFolder,
         for a in articles:
             a.cite_pieces = {"mla": citation.mla(a, journal, settings), "apa": citation.apa(a, journal, settings)}
 
-    plan = Plan(logo=journal_folder.logo_path(journal))
+    from ..logo import for_place
+
+    page_logo = journal_folder.logo_path(journal)
+    if page_logo is not None and (layout.page_logo_every_page or layout.page_logo_first_page):
+        try:
+            page_logo = for_place(journal, "pages", page_logo, "#FFFFFF") or page_logo
+        except Exception:
+            pass
+    plan = Plan(logo=page_logo)
     say("Laying out articles")
     plan.problems += build_articles(issue_folder, articles, layout, say)
     ready = [a for a in articles if a.import_status == "ok" and article_pdf_path(issue_folder, a.id).is_file()]
@@ -113,11 +129,11 @@ def make_plan(journal_folder: JournalFolder, issue_folder: IssueFolder,
     if on.get("imprint", True):
         fixed["imprint"] = fm.imprint_page(journal, settings, layout)
     if on.get("masthead", True):
-        fixed["masthead"] = fm.masthead_page(journal, layout)
+        fixed["masthead"] = fm.masthead_page(journal, layout, settings)
     if on.get("aims_scope") and journal.aims_scope:
-        fixed["aims_scope"] = fm.text_page(layout, "Aims and Scope", journal.aims_scope)
+        fixed["aims_scope"] = fm.text_page(layout, label("aims_scope", journal, settings), journal.aims_scope)
     if on.get("notes_for_authors") and journal.notes_for_authors:
-        fixed["notes_for_authors"] = fm.text_page(layout, "Notes for Authors", journal.notes_for_authors)
+        fixed["notes_for_authors"] = fm.text_page(layout, label("notes_for_authors", journal, settings), journal.notes_for_authors)
     pdfs = fm.render(fixed, work) if fixed else {}
 
     # Contents and author index depend on page numbers, which depend on the

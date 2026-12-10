@@ -220,8 +220,16 @@ def _issn(journal: JournalSettings) -> str:
     return issn_line(journal)
 
 
-def _issue_line(issue: IssueSettings) -> str:
-    return f"Volume {issue.volume}  ·  Issue {issue.number}  ·  {issue.month} {issue.year}"
+def _issue_line(issue: IssueSettings, journal: JournalSettings | None = None) -> str:
+    from ..settings.labels import issue_line
+
+    return issue_line(journal, issue, "  ·  ")
+
+
+def _label(key: str, journal: JournalSettings, issue: IssueSettings) -> str:
+    from ..settings.labels import label
+
+    return label(key, journal, issue)
 
 
 def _contents_lines(articles: list[Article], colour: str, size: float, limit: int = 6,
@@ -260,7 +268,7 @@ def designs(style: str, journal: JournalSettings, issue: IssueSettings, articles
         logo = None
     tagline = journal.cover_tagline if journal.cover_show_tagline and show("front_tagline") else ""
     issue_title = issue.title if show("front_issue_title") else ""
-    issue_line = _issue_line(issue) if show("front_issue") else ""
+    issue_line = _issue_line(issue, journal) if show("front_issue") else ""
     front_issn = _issn(journal) if show("front_issn") else ""
     publisher = journal.publisher if show("front_publisher") else ""
     about = (journal.back_cover_text or journal.aims_scope) if show("back_about") else ""
@@ -273,6 +281,8 @@ def designs(style: str, journal: JournalSettings, issue: IssueSettings, articles
     def heading(text: str, body: str, *args, **kwargs) -> Line:
         """A heading line that disappears with its text."""
         return Line(text if body else "", *args, **kwargs)
+
+    heading.label = lambda key: _label(key, journal, issue)
 
     if style == "classic":
         band_h = H * 0.36
@@ -301,10 +311,10 @@ def designs(style: str, journal: JournalSettings, issue: IssueSettings, articles
         back.boxes = [
             TextBox("back_main", m, 26 * k, W - 2 * m, H - 44 * k, [
                 Line(journal.title, 12 * k, bold=True, colour=primary, align="center", font=head, after=6),
-                heading("In this issue", back_titles, 9 * k, bold=True, colour=primary, align="left", before=4,
+                heading(_label("in_this_issue", journal, issue), back_titles, 9 * k, bold=True, colour=primary, align="left", before=4,
                         after=1),
                 *_contents_lines(back_titles, "#222222", 8 * k),
-                heading("About the journal", about, 9 * k, bold=True, colour=primary, before=10, after=1),
+                heading(_label("about_journal", journal, issue), about, 9 * k, bold=True, colour=primary, before=10, after=1),
                 Line(about, 7.5 * k, colour="#333333", align="justify"),
             ]),
             TextBox("back_foot", m, 3 * k, W - 2 * m, 17 * k, [
@@ -335,9 +345,9 @@ def designs(style: str, journal: JournalSettings, issue: IssueSettings, articles
         back = Design(background=primary, shapes=[_rect(accent, 0, H - 6 * k, W, 6 * k)])
         back.boxes = [
             TextBox("back_main", m, 30 * k, W - 2 * m, H - 46 * k, [
-                heading("About the journal", about, 10 * k, bold=True, colour="#FFFFFF", font=head, after=2),
+                heading(_label("about_journal", journal, issue), about, 10 * k, bold=True, colour="#FFFFFF", font=head, after=2),
                 Line(about, 8 * k, colour="#E6EEF0", after=8),
-                heading("In this issue", back_titles, 10 * k, bold=True, colour="#FFFFFF", font=head, after=1),
+                heading(_label("in_this_issue", journal, issue), back_titles, 10 * k, bold=True, colour="#FFFFFF", font=head, after=1),
                 *_contents_lines(back_titles, "#FFFFFF", 8 * k)]),
             TextBox("back_foot", m, 6 * k, W - 2 * m, 20 * k, [
                 Line(back_issn, 7.5 * k, colour="#FFFFFF", after=1),
@@ -377,7 +387,7 @@ def designs(style: str, journal: JournalSettings, issue: IssueSettings, articles
             Line("   ".join(x for x in (issue_line, issue_title) if x), 9 * k, bold=True, colour=primary,
                  align="left", font=head)]),
         TextBox("front_contents", m, 13 * k, W - 2 * m, H * 0.44 - 24 * k, [
-            heading("In this issue", front_titles, 10 * k, bold=True, colour=accent, font=head, after=1),
+            heading(_label("in_this_issue", journal, issue), front_titles, 10 * k, bold=True, colour=accent, font=head, after=1),
             *_contents_lines(front_titles, "#1A1A1A", 8.5 * k, limit=7),
             Line(tagline if not front_titles else "", 10 * k, italic=True, colour=primary, font=head)]),
         TextBox("front_foot", m, 2 * k, W - 2 * m, 7 * k, [
@@ -387,11 +397,11 @@ def designs(style: str, journal: JournalSettings, issue: IssueSettings, articles
     back.boxes = [
         TextBox("back_main", m, 22 * k, W - 2 * m, H - 38 * k, [
             Line(journal.title, 13 * k, bold=True, colour=primary, font=head, after=6),
-            heading("Aims and scope", about, 9.5 * k, bold=True, colour=accent, font=head, after=1),
+            heading(_label("aims_scope", journal, issue), about, 9.5 * k, bold=True, colour=accent, font=head, after=1),
             Line(about, 8 * k, colour="#222222", after=8),
-            heading("Instructions for authors", notes_text, 9.5 * k, bold=True, colour=accent, font=head, after=1),
+            heading(_label("notes_for_authors", journal, issue), notes_text, 9.5 * k, bold=True, colour=accent, font=head, after=1),
             Line(notes_text, 8 * k, colour="#222222", after=8),
-            heading("In this issue", back_titles if not front_titles else [], 9.5 * k, bold=True, colour=accent,
+            heading(_label("in_this_issue", journal, issue), back_titles if not front_titles else [], 9.5 * k, bold=True, colour=accent,
                     font=head, after=1),
             *(_contents_lines(back_titles, "#222222", 8 * k) if not front_titles else [])]),
         TextBox("back_foot", m, 3 * k, W - 2 * m, 13 * k, [
@@ -410,9 +420,9 @@ def _back_common(journal, W, H, k, m, primary, accent, head, back_titles, about,
     back.boxes = [
         TextBox("back_main", m, 24 * k, W - 2 * m, H - 40 * k, [
             Line(journal.title, 12 * k, bold=True, colour=strong, align="center", font=head, after=8),
-            heading("About the journal", about, 9 * k, bold=True, colour=strong, font=head, after=1),
+            heading(heading.label("about_journal"), about, 9 * k, bold=True, colour=strong, font=head, after=1),
             Line(about, 7.5 * k, colour=text, align="justify", after=8),
-            heading("In this issue", back_titles, 9 * k, bold=True, colour=strong, font=head, after=1),
+            heading(heading.label("in_this_issue"), back_titles, 9 * k, bold=True, colour=strong, font=head, after=1),
             *_contents_lines(back_titles, text, 8 * k)]),
         TextBox("back_foot", m, 3 * k, W - 2 * m, 13 * k, [
             Line(back_issn, 7 * k, colour="#FFFFFF", align="center", after=1),
@@ -484,10 +494,10 @@ def _heritage(journal, W, H, k, m, primary, accent, pale, head, logo, front_pict
     back.boxes = [
         TextBox("back_main", 16 * k, 30 * k, W - 32 * k, H - 50 * k, [
             Line(journal.title, 12 * k, bold=True, colour=primary, align="center", font=head, after=8),
-            heading("About the journal", about, 9 * k, bold=True, colour=primary, align="center", font=head,
+            heading(heading.label("about_journal"), about, 9 * k, bold=True, colour=primary, align="center", font=head,
                     after=1),
             Line(about, 7.5 * k, colour="#2A2A2A", align="justify", after=8),
-            heading("In this issue", back_titles, 9 * k, bold=True, colour=primary, align="center", font=head,
+            heading(heading.label("in_this_issue"), back_titles, 9 * k, bold=True, colour=primary, align="center", font=head,
                     after=1),
             *_contents_lines(back_titles, "#2A2A2A", 8 * k, align="center")]),
         TextBox("back_foot", 16 * k, 12 * k, W - 32 * k, 16 * k, [
@@ -555,9 +565,9 @@ def back_cover(journal: JournalSettings, issue: IssueSettings, articles: list[Ar
         back = Design(background=pale, shapes=[_rect(primary, 0, 0, W, 20 * k)])
         back.boxes = [TextBox("back_main", m, 30 * k, W - 2 * m, H - 46 * k, [
             Line(journal.title, 13 * k, bold=True, colour=primary, align="center", font=head, after=8),
-            Line("About the journal" if about else "", 9.5 * k, bold=True, colour=primary, font=head, after=1),
+            Line(_label("about_journal", journal, issue) if about else "", 9.5 * k, bold=True, colour=primary, font=head, after=1),
             Line(about, 8 * k, colour="#222222", align="justify", after=8),
-            Line("In this issue" if titles else "", 9.5 * k, bold=True, colour=primary, font=head, after=1),
+            Line(_label("in_this_issue", journal, issue) if titles else "", 9.5 * k, bold=True, colour=primary, font=head, after=1),
             *_contents_lines(titles, "#222222", 8 * k)]),
             TextBox("back_foot", m, 3 * k, W - 2 * m, 15 * k, [
                 Line(_issn(journal) if show("back_issn") else "", 7 * k, colour="#FFFFFF", align="center", after=1),
@@ -578,7 +588,7 @@ def back_cover(journal: JournalSettings, issue: IssueSettings, articles: list[Ar
                                                     _rect(primary, 0, 0, W, 16 * k)])
         back.boxes = [TextBox("back_main", m, 24 * k, W - 2 * m, H - 42 * k, [
             Line(journal.title, 12 * k, bold=True, colour=primary, align="center", font=head, after=8),
-            Line("Aims and scope" if about else "", 9.5 * k, bold=True, colour=accent, font=head, after=1),
+            Line(_label("aims_scope", journal, issue) if about else "", 9.5 * k, bold=True, colour=accent, font=head, after=1),
             Line(about, 8 * k, colour="#222222", align="justify", after=8),
             Line("Notes for authors" if notes_text else "", 9.5 * k, bold=True, colour=accent, font=head,
                  after=1),

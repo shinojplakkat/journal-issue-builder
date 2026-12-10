@@ -32,6 +32,7 @@ from ..settings.defaults import PAPER_SIZES_MM, SHEET_FOR_BOOKLET, PhysicalSetti
 from ..settings.load_save import IssueFolder, JournalFolder
 from ..settings.models import IssueSettings, JournalSettings
 from ..settings.designs import cover_colors, palette
+from ..settings.labels import issue_line, label as _lbl
 from .spine import WrapSize, wrap_size
 from .logo import add_logo
 from .styles import STYLES, build_covers
@@ -421,8 +422,8 @@ def _cover_text(journal: JournalSettings, issue: IssueSettings, layout, side: st
         values = {
             "journal_name": journal.title,
             "issue_name": issue.title,
-            "volume": f"Volume {issue.volume}",
-            "issue_number": f"Issue {issue.number}",
+            "volume": f"{_lbl('volume', journal, issue)} {issue.volume}",
+            "issue_number": f"{_lbl('issue', journal, issue)} {issue.number}",
             "month": issue.month,
             "year": str(issue.year),
             "publisher": journal.publisher,
@@ -493,12 +494,12 @@ def _cover_text(journal: JournalSettings, issue: IssueSettings, layout, side: st
                   before=height * .18 * 2.83, after=9, colour=white_text)
         if issue.title:
             page.para(issue.title, size=layout.subtitle_pt + 2, italic=True, after=8, colour=white_text)
-        page.para(f"Volume {issue.volume}  •  Issue {issue.number}  •  {issue.month} {issue.year}",
+        page.para(issue_line(journal, issue),
                   size=layout.body_pt + 1, after=5, colour=white_text)
         if journal.cover_tagline:
             page.para(journal.cover_tagline, size=layout.abstract_pt, italic=True, after=8,
                       colour=white_text)
-        back_heading = "About this journal" if journal.back_cover_text else "Aims and Scope"
+        back_heading = _lbl("about_journal" if journal.back_cover_text else "aims_scope", journal, issue)
         back_text = journal.back_cover_text or journal.aims_scope
         if back_text:
             page.para(back_heading, size=layout.abstract_pt, bold=True,
@@ -669,6 +670,10 @@ def spine_pdf(journal: JournalSettings, issue: IssueSettings, length_mm: float, 
     folder.mkdir(parents=True, exist_ok=True)
     logo_room = 0.0
     show_logo = bool(getattr(journal, "spine_show_logo", False) and logo is not None and Path(logo).is_file())
+    if show_logo:
+        from ..logo import for_place
+
+        logo = for_place(journal, "spine", Path(logo), background) or logo
     if show_logo:
         logo_room = min(thickness_mm * 0.8, 12) + 4
     text_layer = None

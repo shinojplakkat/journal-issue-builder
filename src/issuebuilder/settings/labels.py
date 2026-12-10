@@ -83,3 +83,13 @@ def issue_line(journal, issue, separator: str = "  •  ") -> str:
     return separator.join([f"{label('volume', journal, issue)} {issue.volume}",
                            f"{label('issue', journal, issue)} {issue.number}",
                            f"{month(issue.month, journal, issue)} {issue.year}"])
+
+
+def article_labels(journal, article) -> dict[str, str]:
+    """Labels for one article's own first page, in the article's language."""
+    from ..outputs.metadata import language
+
+    malayalam = (getattr(journal, "labels_ml", {}) or {})
+    is_ml = language(article) == "mal"
+    keys = ("how_to_cite", "received", "accepted", "published")
+    return {k: ((malayalam.get(k) or "").strip() if is_ml else "") or english(k, journal) for k in keys}

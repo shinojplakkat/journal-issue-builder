@@ -325,6 +325,7 @@ class IssueSettings(Record):
     cover: CoverSettings = field(default_factory=CoverSettings)
     export: ExportSettings = field(default_factory=ExportSettings)
     language: str = "auto"         # auto, en, ml, mixed (settings/labels.py)
+    resolved_language: str = "en"  # worked out from the articles at layout time
 
     @property
     def slug(self) -> str:
