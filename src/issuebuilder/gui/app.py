@@ -284,13 +284,40 @@ class MainWindow(QMainWindow):
     def start(self) -> None:
         last = self.settings.value("journal_folder", "")
         folder = Path(last) if last else default_journal_folder()
+        setup = getattr(self.accounts, "setup", None) or {}
+        if setup.get("journal") == "new" or (setup and not (folder / "journal.json").is_file()):
+            # First-run setup chose a new, empty journal: its own folder next to the old one.
+            from ..settings.load_save import safe_name
+
+            title = setup.get("details", {}).get("title", "") or "New Journal"
+            base = default_journal_folder().parent / safe_name(title, 60)
+            folder, n = base, 2
+            while folder.exists() and any(folder.iterdir()):
+                folder = base.with_name(f"{base.name} {n}")
+                n += 1
         first_run = not (folder / "journal.json").is_file()
         try:
             self.state.open_journal(folder)
         except OSError as problem:
-            error(self, "Journal folder", f"Could not open {folder}:\\n{problem}")
+            error(self, "Journal folder", f"Could not open {folder}:\n{problem}")
             return
         self.settings.setValue("journal_folder", str(folder))
+        if setup:
+            from .login import apply_setup_details
+
+            if first_run:
+                # A new journal starts with empty details rather than the sample ones.
+                journal = self.state.journal.load_journal()
+                for key in ("title", "short_title", "abbreviation", "print_issn", "e_issn", "publisher",
+                            "address", "website", "email", "editor_in_chief"):
+                    setattr(journal, key, "")
+                journal.editors, journal.board = [], []
+                journal.title = "New Journal"
+                self.state.journal.save_journal(journal)
+            if setup.get("details") or setup.get("logo"):
+                apply_setup_details(self.state.journal, setup.get("details", {}), setup.get("logo", ""))
+            self.state.log("First-run setup", f"administrator {self.user.name if self.user else ''}")
+            self.state.journal_changed.emit()
         if self.user is not None:
             self.state.log("Signed in")
         if not first_run:
@@ -299,9 +326,9 @@ class MainWindow(QMainWindow):
             from datetime import date
             issue = self.state.journal.create_issue(1, 1, "January", date.today().year + 1)
             self.state.open_issue(issue)
-            QMessageBox.information(self, "Welcome", f"A sample journal was created in:\\n{folder}\\n\\nReplace the sample details on the Journal screen, then add articles on the Issue screen.")
+            QMessageBox.information(self, "Welcome", f"The journal folder is:\n{folder}\n\nAdd or correct the journal's details on the Journal screen, then add articles on the Issue screen.")
         if LIBREOFFICE.find() is None:
-            QMessageBox.warning(self, "LibreOffice not found", LIBREOFFICE.install_hint + "\\n\\nWithout LibreOffice, Word and ODT articles cannot be laid out.")
+            QMessageBox.warning(self, "LibreOffice not found", LIBREOFFICE.install_hint + "\n\nWithout LibreOffice, Word and ODT articles cannot be laid out.")
 
     def refresh_issue_list(self) -> None:
         journal = self.state.journal
@@ -501,6 +528,14 @@ def main() -> int:
     app.setApplicationName(APP_NAME)
     app.setStyle("Fusion")
     app.setStyleSheet(APP_STYLESHEET)
+    try:
+        from PySide6.QtGui import QIcon
+
+        from ..appicon import icon_file
+
+        app.setWindowIcon(QIcon(str(icon_file())))
+    except Exception:
+        pass
     try:   # bundled Malayalam font for LibreOffice, installed for this user if missing
         from ..settings.script_fonts import ensure_bundled_fonts
 

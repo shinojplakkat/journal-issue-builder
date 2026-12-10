@@ -203,21 +203,38 @@ def test_login_windows(qapp, tmp_path, monkeypatch):
     from issuebuilder.gui import login
 
     accounts = Accounts.load(tmp_path / "users.json")
+    shown = []
+    monkeypatch.setattr(login, "show_recovery_code", lambda parent, code: shown.append(code))
+    # First run: no default account; the setup creates the person's own administrator.
+    setup = login.SetupDialog(accounts)
+    setup.user_name.setText("shinoj")
+    setup.password.setText("s3cret-pass")
+    setup.password_again.setText("s3cret-pass")
+    setup.advance()
+    assert shown and setup.user is not None and setup.user.is_admin
+    setup.new.setChecked(True)
+    setup.fields["title"].setText("Kalamandalam Journal")
+    setup.board.setPlainText("Dr. A, Editor, Kerala Kalamandalam")
+    setup.advance()
+    assert setup.journal_choice == "new" and setup.details["title"] == "Kalamandalam Journal"
+    from issuebuilder.settings.load_save import JournalFolder
+    folder = JournalFolder.create(tmp_path / "J0")
+    login.apply_setup_details(folder, setup.details)
+    assert folder.load_journal().title == "Kalamandalam Journal" and folder.load_journal().board[0].role == "Editor"
+
     dialog = login.LoginDialog(accounts)
-    assert dialog.name.text() == "admin"
+    assert dialog.name.text() == "shinoj"
     dialog.password.setText("wrong")
     dialog.sign_in()
     assert dialog.user is None and "not correct" in dialog.message.text()
-    dialog.password.setText("admin")
+    dialog.password.setText("s3cret-pass")
     dialog.sign_in()
-    assert dialog.user is not None and dialog.user.must_change
-    shown = []
-    monkeypatch.setattr(login, "show_recovery_code", lambda parent, code: shown.append(code))
-    change = login.ChangePasswordDialog(accounts, "admin")
+    assert dialog.user is not None and not dialog.user.must_change
+    change = login.ChangePasswordDialog(accounts, "shinoj")
     change.first.setText("better-pass")
     change.second.setText("better-pass")
     change.change()
-    assert shown and accounts.login("admin", "better-pass") is not None
+    assert accounts.login("shinoj", "better-pass") is not None
     users = login.UsersDialog(accounts)
     assert users.list.count() == 1
 
@@ -226,7 +243,7 @@ def test_login_windows(qapp, tmp_path, monkeypatch):
     accounts.add_user("priya", "secret123", OFFICE_ROLE)
     accounts.add_user("guest", "secret123", VIEWER_ROLE)
     QSettings("JournalIssueBuilder", "JournalIssueBuilder").setValue("journal_folder", str(tmp_path / "J2"))
-    admin_window = gui.MainWindow(accounts, accounts.users["admin"])
+    admin_window = gui.MainWindow(accounts, accounts.users["shinoj"])
     titles = [t for t, _ in admin_window.screens]
     assert titles[-1] == "Users"
     users_screen = admin_window._screen("Users")

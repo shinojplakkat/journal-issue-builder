@@ -1,9 +1,11 @@
 """User accounts for this computer (one list for every journal on it).
 
-- The first start creates "admin" with the password "admin"; the program then
-  insists on a new password and shows a one-time recovery code.
-- Only the admin manages users (add, remove, reset password). Other users can
-  do everything else.
+- There is no default account: the first start asks the person setting up the
+  program to choose their own user name and password; that first account is
+  the Admin (the "owner"), and a one-time recovery code is shown.
+- Sign-ins made by versions before 0.13 (the default admin/admin and test
+  accounts) are cleared once, so the setup runs again.
+- Only Admins manage users. The roles decide what everybody else may do.
 - Passwords are stored only as salted PBKDF2 hashes.
 """
 
@@ -18,7 +20,8 @@ import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-ADMIN = "admin"
+ADMIN = "admin"          # the account name versions before 0.13 created
+FORMAT = 2               # users.json written by 0.13 or later
 ITERATIONS = 200_000
 MIN_PASSWORD = 6
 
@@ -90,7 +93,14 @@ class Accounts:
     recovery_salt: str = ""
     recovery_hash: str = ""
     roles: dict[str, dict[str, str]] = field(default_factory=dict)   # changed built-ins and own roles
+    owner: str = ""          # the first Admin, made by the setup; cannot be removed or demoted
+    cleared_old: bool = False   # True when this load removed sign-ins from before 0.13
+    setup: dict = field(default_factory=dict)   # choices made in the first-run setup (not saved)
     path: Path | None = None
+
+    @property
+    def needs_setup(self) -> bool:
+        return not self.users
 
     # ------------------------------------------------------------------ storage
 
@@ -100,20 +110,36 @@ class Accounts:
         accounts = cls(path=path)
         if path.is_file():
             data = json.loads(path.read_text(encoding="utf-8"))
+            if data.get("format", 1) < FORMAT:
+                # Sign-ins from before 0.13 (default admin/admin, test accounts): cleared once,
+                # so the first-run setup asks for the real administrator.
+                accounts.cleared_old = bool(data.get("users"))
+                accounts.roles = data.get("roles", {}) or {}
+                accounts.save()
+                return accounts
             accounts.users = {name: User(**{k: v for k, v in values.items() if k in User.__dataclass_fields__})
                               for name, values in data.get("users", {}).items()}
             accounts.roles = data.get("roles", {}) or {}
             accounts.recovery_salt = data.get("recovery_salt", "")
             accounts.recovery_hash = data.get("recovery_hash", "")
-        if ADMIN not in accounts.users:
-            accounts.users[ADMIN] = _new_user(ADMIN, "admin", must_change=True, is_admin=True)
-            accounts.save()
+            accounts.owner = data.get("owner", "")
         return accounts
+
+    def create_first_admin(self, name: str, password: str, full_name: str = "") -> str:
+        """The first-run setup: the person's own Admin account. Returns the recovery code."""
+        if not self.needs_setup:
+            raise ValueError("The program already has users.")
+        name = _clean_name(name)
+        _check_password(password)
+        self.users[name] = _new_user(name, password, role=ADMIN_ROLE, full_name=full_name)
+        self.owner = name
+        return self.new_recovery_code()
 
     def save(self) -> None:
         assert self.path is not None
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        data = {"users": {name: asdict(user) for name, user in self.users.items()},
+        data = {"format": FORMAT, "owner": self.owner,
+                "users": {name: asdict(user) for name, user in self.users.items()},
                 "recovery_salt": self.recovery_salt, "recovery_hash": self.recovery_hash,
                 "roles": self.roles}
         tmp = self.path.with_suffix(".tmp")
@@ -128,10 +154,7 @@ class Accounts:
 
     def set_password(self, name: str, password: str) -> str | None:
         """Change a password. For the admin's first change, returns a new recovery code."""
-        if len(password) < MIN_PASSWORD:
-            raise ValueError(f"The password must have at least {MIN_PASSWORD} characters.")
-        if password.lower() in ("admin", "password", "123456"):
-            raise ValueError("Choose a less obvious password.")
+        _check_password(password)
         user = self.users[name]
         replaced = _new_user(name, password, role=user.role, full_name=user.full_name)
         self.users[name] = replaced
@@ -155,8 +178,15 @@ class Accounts:
         if not self.recovery_hash or not hmac.compare_digest(self.recovery_hash, _hash(cleaned, self.recovery_salt)):
             raise ValueError("The recovery code is not correct.")
         self.recovery_hash = ""
-        code = self.set_password(ADMIN, new_password)  # makes a fresh code
+        code = self.set_password(self.owner_name(), new_password)  # makes a fresh code
         return code or self.new_recovery_code()
+
+    def owner_name(self) -> str:
+        """The setup's Admin; for files without one, the first Admin found."""
+        if self.owner in self.users:
+            return self.owner
+        admins = sorted(n for n, u in self.users.items() if u.is_admin)
+        return admins[0] if admins else ""
 
     # ------------------------------------------------------------------ roles
 
@@ -205,17 +235,15 @@ class Accounts:
     def set_user_role(self, name: str, role: str) -> None:
         if role not in self.role_names():
             raise ValueError(f"There is no role '{role}'.")
-        if name == ADMIN and role != ADMIN_ROLE:
-            raise ValueError("The admin account always keeps the Admin role.")
+        if name == self.owner_name() and role != ADMIN_ROLE:
+            raise ValueError("The first administrator account always keeps the Admin role.")
         user = self.users[name]
         user.role = role
         user.is_admin = role == ADMIN_ROLE
         self.save()
 
     def add_user(self, name: str, password: str, role: str = EDITOR_ROLE, full_name: str = "") -> None:
-        name = name.strip().lower()
-        if not name or not name.replace(".", "").replace("_", "").replace("-", "").isalnum():
-            raise ValueError("Use letters, digits, dot, dash or underscore for the user name.")
+        name = _clean_name(name)
         if name in self.users:
             raise ValueError(f"The user '{name}' already exists.")
         if len(password) < MIN_PASSWORD:
@@ -226,8 +254,8 @@ class Accounts:
         self.save()
 
     def remove_user(self, name: str) -> None:
-        if name == ADMIN:
-            raise ValueError("The admin account cannot be removed.")
+        if name == self.owner_name():
+            raise ValueError("The first administrator account cannot be removed.")
         self.users.pop(name, None)
         self.save()
 
@@ -238,6 +266,20 @@ class Accounts:
         user = self.users[name]
         self.users[name] = _new_user(name, temporary, must_change=True, role=user.role, full_name=user.full_name)
         self.save()
+
+
+def _clean_name(name: str) -> str:
+    name = name.strip().lower()
+    if not name or not name.replace(".", "").replace("_", "").replace("-", "").isalnum():
+        raise ValueError("Use letters, digits, dot, dash or underscore for the user name.")
+    return name
+
+
+def _check_password(password: str) -> None:
+    if len(password) < MIN_PASSWORD:
+        raise ValueError(f"The password must have at least {MIN_PASSWORD} characters.")
+    if password.lower() in ("admin", "password", "123456", "1234567", "12345678", "qwerty"):
+        raise ValueError("Choose a less obvious password.")
 
 
 def _new_user(name: str, password: str, *, must_change: bool = False, is_admin: bool = False,

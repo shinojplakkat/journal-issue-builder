@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QGroupBox, QHBoxLay
                                QTableWidgetItem, QVBoxLayout, QWidget)
 from PySide6.QtCore import Qt
 
-from ...auth import ADMIN, ADMIN_ROLE, AREAS, BUILT_IN_ROLES, LEVELS, Accounts
+from ...auth import ADMIN_ROLE, AREAS, BUILT_IN_ROLES, LEVELS, Accounts
 from ..common import AppState, note
 
 
@@ -88,7 +88,7 @@ class UsersScreen(QWidget):
             box = QComboBox()
             box.addItems(roles)
             box.setCurrentText(user.role)
-            box.setEnabled(name != ADMIN)
+            box.setEnabled(name != self.accounts.owner_name())
             box.currentTextChanged.connect(lambda role, n=name: self._role_changed(n, role))
             self.users.setCellWidget(row, 2, box)
             status = QTableWidgetItem("must change at next sign-in" if user.must_change else "set")
@@ -157,8 +157,8 @@ class UsersScreen(QWidget):
         name = self.selected()
         if not name:
             return
-        if name == ADMIN:
-            QMessageBox.information(self, "Remove", "The admin account cannot be removed.")
+        if name == self.accounts.owner_name():
+            QMessageBox.information(self, "Remove", "The first administrator account cannot be removed.")
             return
         if QMessageBox.question(self, "Remove user", f"Remove the user '{name}'?") == QMessageBox.StandardButton.Yes:
             self.accounts.remove_user(name)
