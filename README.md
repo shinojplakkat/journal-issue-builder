@@ -80,7 +80,7 @@ editorial board and contents pages; the layout preview includes front and back c
 - Two-column text: `builder/word_layout.apply_columns()` closes a one-column section after the title block and
   sets the rest of the article in a continuous two-column section.
 - `auth.py`: per-computer accounts (`users.json` in the user's application-data folder), PBKDF2 password
-  hashes, first sign-in `admin`/`admin` with forced change, one-time admin recovery code.
+  hashes, one-time admin recovery code (from 0.13 the first account is created in a first-run setup).
 - `references.py`: MLA 9 and APA 7 formatting, offline reading of references with no online record (marked
   "Please check"), and detection of in-text citations in the other style. The style is set per journal.
 
@@ -201,3 +201,32 @@ also publish the Windows installer and Ubuntu package as a GitHub release tagged
   or printed calibration/binding results required by the blueprint's acceptance criteria.
 
 See THIRD_PARTY_NOTICES.md for the components and their licences.
+
+## Logo, style sets, language and the register (0.13)
+
+- `auth.py` (users file format 2): no default account; `create_first_admin()` makes the owner (cannot be removed
+  or demoted). Format-1 files have their users cleared once (roles kept). `gui/login.SetupDialog` is the first-run
+  setup; `apply_setup_details()` writes the optional journal details.
+- `appicon.py` draws the program icon; `packaging/make_icon.py` writes the PNG and ICO from it.
+- `logo.py`: `remove_background()` (near-white flood fill from the edges), `recolour()` (darkness becomes the
+  colour's strength), `add_outline()` (ring outside the silhouette), `prepare()` cached in the temp folder;
+  `for_place()` applies `JournalSettings.logo_colours` / `logo_outline`. `cover/styles.prepare_logos()` samples the
+  background under the logo to choose the automatic colour.
+- `cover/styles.BACK_DESIGNS`, `back_cover()`, `BACK_LOGO_POSITIONS`.
+- `settings/templates.py`: six templates, each with a `look` (first-page design, author placement, contents style,
+  back design, back logo, spine colours, outline); with "keep details" they act as style sets and keep the editor's
+  `show_*`, citation and page-logo choices.
+- `settings/load_save.create_issue()` copies the latest issue's layout, printing, export and cover settings and
+  cover pictures (`_carry_over`); the spine text and measured stack are not copied.
+- `builder/front_matter.CONTENTS_STYLES` (`LayoutSettings.contents_style`).
+- `cover/spine.paper_caliper_mm()` / `cover_caliper_mm()` (µm per gsm by paper type); `cover/wrap.physical()`,
+  `journal_thickness()`, `COVER_SHEETS`, `cover_sheet()`; `ExportSettings.complete_cover`, `cover_sheet`.
+- `settings/labels.py`: English labels, `JournalSettings.labels_ml`, `IssueSettings.language` /
+  `resolved_language`; `label()`, `issue_line()`, `article_labels()` used by the front matter, covers, spine and
+  the article first page. `settings/issn.py`: check digit, `issn_line()`, `portal_url()`, `address_problem()`.
+- `preview.py`: `build_preview(layout=…, all_parts=True)` renders every page part with unsaved layout settings
+  (Layout screen); a "Complete look" image combines the cover spread with the article and contents pages.
+- `editorial_sync.py`: one submission record per issue article, linked by `Submission.issue_folder` and
+  `article_id`; `sync_issue()`, `article_saved()`, `submission_saved()`, `mark_published()` (called by
+  `run_export` when the proof watermark is off). New status `In issue`.
+- `tests/test_v013.py` covers the above.

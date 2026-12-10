@@ -23,8 +23,9 @@ from docx.oxml.ns import qn
 from .settings.load_save import JournalFolder, read_json, safe_name, write_json
 from .settings.models import Record
 
+IN_ISSUE = "In issue"
 STATUSES = ["Received", "Under plagiarism check", "Under review", "Revision requested", "Revised",
-            "Accepted", "Rejected", "Withdrawn", "Published"]
+            "Accepted", IN_ISSUE, "Rejected", "Withdrawn", "Published"]
 RECOMMENDATIONS = ["", "Accept", "Minor revision", "Major revision", "Reject"]
 
 
@@ -84,7 +85,8 @@ class Submission(Record):
     decision: str = ""
     decision_date: str = ""
     published: str = ""       # date the issue came out
-    issue_label: str = ""     # issue it was published in
+    issue_label: str = ""     # issue it is (or was published) in
+    issue_folder: str = ""    # that issue's folder name (stays right if the month is changed)
     article_id: str = ""      # article id in that issue
     notes: str = ""
 

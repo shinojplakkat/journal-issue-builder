@@ -584,6 +584,12 @@ class IssueScreen(QWidget):
         if not enabled:
             self.status.setText("No issue open. Use 'New issue' at the top.")
             return
+        try:
+            from ...editorial_sync import sync_issue
+
+            sync_issue(self.state.journal, self.state.issue)   # every article has a submission record
+        except Exception as problem:
+            self.state.message.emit(f"The submission register could not be updated: {problem}")
         s = self.state.issue.load()
         self.volume.setValue(s.volume)
         self.number.setValue(s.number)
@@ -728,7 +734,14 @@ class IssueScreen(QWidget):
             return
         dialog = ArticleDialog(self, article, self.state.issue, self.state.journal)
         if dialog.exec():
-            self.state.issue.save_article(dialog.apply())
+            edited = dialog.apply()
+            self.state.issue.save_article(edited)
+            try:
+                from ...editorial_sync import article_saved
+
+                article_saved(self.state.journal, self.state.issue, edited)
+            except Exception as problem:
+                self.state.message.emit(f"The submission record was not updated: {problem}")
             self.state.log("Edited article details", article.title[:80])
             self._mark_pages_outdated()
             self.state.data_changed.emit()

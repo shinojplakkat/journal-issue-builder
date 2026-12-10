@@ -16,6 +16,16 @@ from issuebuilder.gui.screens.issue import ArticleDialog  # noqa: E402
 from issuebuilder.settings.models import Article, Author, Block  # noqa: E402
 
 
+def design_png() -> bytes:
+    import io
+
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.new("RGB", (60, 80), "white").save(buffer, "PNG")
+    return buffer.getvalue()
+
+
 @pytest.fixture(scope="module")
 def qapp():
     return QApplication.instance() or QApplication([])
@@ -77,8 +87,28 @@ def test_window_and_screens(qapp, tmp_path, monkeypatch):
 
     journal_screen = window._screen("Journal")
     journal_screen.fields["title"].setText("My Test Journal")
+    journal_screen.fields["print_issn"].setText("1245-4521")          # wrong check digit
+    assert journal_screen.warnings["print_issn"].text()
+    journal_screen.fields["print_issn"].setText("03178471")
+    assert not journal_screen.warnings["print_issn"].text()
+    journal_screen.fields["website"].setText("www.kalamandalam.ac.an")
+    assert "ac.in" in journal_screen.warnings["website"].text()
+    journal_screen.fields["website"].setText("www.kalamandalam.ac.in")
+    journal_screen.language.setCurrentIndex(journal_screen.language.findData("bilingual"))
+    row = journal_screen.label_keys.index("contents")
+    journal_screen.labels_table.item(row, 1).setText("ഉള്ളടക്കം")
     journal_screen.save()
-    assert window.state.journal.load_journal().title == "My Test Journal"
+    saved = window.state.journal.load_journal()
+    assert saved.title == "My Test Journal" and saved.print_issn == "0317-8471"
+    assert saved.labels_ml == {"contents": "ഉള്ളടക്കം"} and saved.language == "bilingual"
+
+    issue_screen = window._screen("Issue")
+    issue_screen.language.setCurrentIndex(issue_screen.language.findData("mixed"))
+    issue_screen.save_issue()
+    assert issue.load().language == "mixed"
+    from issuebuilder.editorial import Editorial
+    records = Editorial(window.state.journal).load().submissions
+    assert len(records) == 1 and records[0].status == "In issue", "issue articles are registered"
 
     review = window._screen("Review")
     review.load()
@@ -87,6 +117,13 @@ def test_window_and_screens(qapp, tmp_path, monkeypatch):
     assert issue.load_article("a01").blocks[1].label == "heading1"
 
     design = window._screen("Design")
+    design.load()
+    assert len(design.radios) == 6
+    monkeypatch.setattr(design, "update_preview", lambda: None)
+    design.radios["heritage"].click()                    # a style tile applies the look at once
+    journal = window.state.journal.load_journal()
+    assert journal.style_set == "heritage" and journal.title == "My Test Journal"
+    assert issue.load().layout.page_size == "A4"
     design.load()
     design.radios["contemporary"].setChecked(True)
     design.keep_details.setChecked(False)
@@ -112,6 +149,11 @@ def test_window_and_screens(qapp, tmp_path, monkeypatch):
     design.cover_parts["front_issn"].setChecked(False)
     design.spine_title.setCurrentIndex(design.spine_title.findData("short"))
     design.spine_logo.setChecked(True)
+    design.back_design.setCurrentIndex(design.back_design.findData("contact"))
+    design.back_logo.setCurrentIndex(design.back_logo.findData("bottom_center"))
+    design.logo_outline.setChecked(False)
+    design.logo_colour["spine"].setCurrentIndex(design.logo_colour["spine"].findData("#FFFFFF"))
+    design.contents_style.setCurrentIndex(design.contents_style.findData("dash"))
     design.timer.stop()
     layout = issue.load().layout
     assert (layout.first_page_design, layout.authors_placement, layout.cite_mla, layout.show_email) == \
@@ -120,9 +162,19 @@ def test_window_and_screens(qapp, tmp_path, monkeypatch):
     journal = window.state.journal.load_journal()
     assert journal.cover_style == "heritage" and journal.cover_parts["front_issn"] is False
     assert journal.spine_title == "short" and journal.spine_show_logo
+    assert (journal.back_design, journal.back_logo_position, journal.logo_outline) == \
+        ("contact", "bottom_center", False)
+    assert journal.logo_colours == {"spine": "#FFFFFF"} and issue.load().layout.contents_style == "dash"
 
     layout_screen = window._screen("Layout")
     layout_screen.load()
+    layout_screen.preview_images = {"masthead": design_png()}
+    layout_screen.part_on["masthead"].setChecked(False)
+    layout_screen.preview_element.setCurrentIndex(layout_screen.preview_element.findData("masthead"))
+    layout_screen.show_page_preview()
+    assert "switched off" in layout_screen.page_note.text()
+    assert not layout_screen.page_preview.pixmap().isNull()
+    layout_screen.preview_timer.stop()
     layout_screen.sizes["abstract_pt"].setValue(15)
     layout_screen.sizes["footnote_pt"].setValue(5)
     monkeypatch.setattr("issuebuilder.gui.screens.layout.info", lambda *a, **k: None)
@@ -166,13 +218,22 @@ def test_window_and_screens(qapp, tmp_path, monkeypatch):
     editorial.send_for_review(sub, reviewer, days=-1)            # already overdue
     subs.save_register()
     subs.load()
-    assert subs.table.rowCount() == 1 and "overdue" in subs.table.item(0, 5).text()
+    # The issue's article (In issue) and the new submission; the newest is first.
+    assert subs.table.rowCount() == 2 and "overdue" in subs.table.item(0, 5).text()
     subs.table.selectRow(0)
     assert subs.current is not None and subs.current.number == sub.number
     subs.status.setCurrentIndex(subs.status.findData("Accepted"))
     assert subs.decision_date.text(), "the decision date is filled in"
     subs.save_details()
-    assert editorial.load().submissions[0].status == "Accepted"
+    assert next(s for s in editorial.load().submissions if s.number == sub.number).status == "Accepted"
+    # A correction in Submissions reaches the article in the issue.
+    linked = next(s for s in editorial.load().submissions if s.article_id == "a01")
+    subs.refresh()
+    subs.current = subs.by_number(linked.number)
+    subs.show_current()
+    subs.authors.setText("Corrected Author")
+    subs.save_details()
+    assert [a.name for a in issue.load_article("a01").authors] == ["Corrected Author"]
     subs.filter.setCurrentIndex(subs.filter.findData("all"))
     subs.table.selectRow(0)
     for index in range(subs.tabs.count()):

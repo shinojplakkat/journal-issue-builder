@@ -8,7 +8,7 @@ from pathlib import Path
 from ..importers.docx_reader import read_paragraphs, superscript_markers
 from ..settings.models import Article, Author, Block
 from .orcid import find_orcids
-from .rules import ABSTRACT_START, EMAIL, KEYWORDS_START, label_paragraphs
+from .rules import ABSTRACT_START, ADDRESS_START, ADDRESS_WORDS, EMAIL, KEYWORDS_START, label_paragraphs
 
 MARKER = re.compile(r"[\d*†‡§]+")
 
@@ -46,8 +46,15 @@ def split_names(text: str) -> list[tuple[str, str]]:
             return True
         if re.search(r"\b(department|university|college|institute|school|centre|center|faculty)\b", text):
             return True
+        if ADDRESS_WORDS.search(name):
+            return True
         return False
 
+    # Anything from "Address:" (or phone) onwards is not a name.
+    text = re.split(r"(?i)\b(?:postal\s+)?(?:address|addr\.?|ph(?:one)?|mob(?:ile)?|tel)\s*[:\-–]|വിലാസം\s*[:\-–]",
+                    text)[0]
+    if ADDRESS_START.search(text):
+        return []
     parts = re.split(r",|;|\band\b|&", text)
     names = []
     for part in parts:
@@ -73,8 +80,9 @@ def fill_details(article: Article, word_path: Path | None = None) -> None:
         return [b for b in article.blocks if b.label == label]
 
     titles = texts("title")
-    article.title = " ".join(b.text for b in titles).strip()
-    article.subtitle = " ".join(b.text for b in texts("subtitle")).strip().lstrip(":").strip()
+    # Line breaks and runs of spaces inside a title become single spaces.
+    article.title = " ".join(" ".join(b.text for b in titles).split())
+    article.subtitle = " ".join(" ".join(b.text for b in texts("subtitle")).split()).lstrip(":").strip()
 
     # Authors with their markers, in order of appearance (first, second, third author).
     authors: list[Author] = []

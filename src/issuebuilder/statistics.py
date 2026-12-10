@@ -135,7 +135,7 @@ def collect(journal: JournalFolder) -> Statistics:
             year = int(sub.received[:4]) if sub.received[:4].isdigit() else None
             if year:
                 stats.by_year.setdefault(year, Counter())["received"] += 1
-            if sub.status in ("Accepted", "Published"):
+            if sub.status in ("Accepted", "In issue", "Published"):
                 counts["accepted"] += 1
                 if year:
                     stats.by_year[year]["accepted"] += 1

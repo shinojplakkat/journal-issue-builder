@@ -32,6 +32,13 @@ INSTITUTION_WORDS = re.compile(
     r"പ്രൊഫസർ|പ്രൊഫസര്‍|അദ്ധ്യാപക|അധ്യാപക|കലാമണ്ഡലം|കേന്ദ്രം",
     re.IGNORECASE,
 )
+# Postal addresses ("Address: Vallathol Nagar, Cheruthuruthy, Thrissur", "Kerala 679531").
+ADDRESS_START = re.compile(r"^\s*(postal\s+)?(address|addr\.?|വിലാസം)\s*[:\-–]", re.IGNORECASE)
+ADDRESS_WORDS = re.compile(
+    r"\b(nagar|p\.\s*o\.?|post\s+office|dist\.?|district|taluk|road|street|lane|kerala|tamil\s+nadu|"
+    r"karnataka|india|pin(\s*code)?)\b|\b\d{6}\b|\b\d{3}\s\d{3}\b",
+    re.IGNORECASE,
+)
 # Malayalam: "summary/abstract" and "key words" as authors write them.
 ML_ABSTRACT = r"സംഗ്രഹം|പ്രബന്ധസംഗ്രഹം|പ്രബന്ധ സംഗ്രഹം|സംക്ഷിപ്തം|സംക്ഷേപം|സാരാംശം|സാരസംഗ്രഹം"
 ML_KEYWORDS = (r"താക്കോൽ\s*വാക്കുകൾ|താക്കോല്‍\s*വാക്കുകള്‍|താക്കോൽ\s*പദങ്ങൾ|താക്കോല്‍\s*പദങ്ങള്‍|"
@@ -84,7 +91,9 @@ def looks_like_heading(p: Paragraph, body_size: float) -> float:
 
 def looks_like_name(text: str) -> bool:
     """A short line of capitalised words: 'A. Smith', 'Priya Nair¹, Rahul K.*'."""
-    if EMAIL.search(text) or INSTITUTION_WORDS.search(text):
+    if EMAIL.search(text) or INSTITUTION_WORDS.search(text) or ADDRESS_START.search(text):
+        return False
+    if ADDRESS_WORDS.search(text) and len(re.findall(r",", text)) >= 1:
         return False
     cleaned = re.sub(r"[\d*†‡§,;&()]|\band\b", " ", text)
     words = [w for w in cleaned.split() if w]
@@ -156,6 +165,8 @@ def label_paragraphs(paragraphs: list[Paragraph], body_size: float) -> list[tupl
             result[k] = ("orcid", 0.95)
         elif EMAIL.search(text) and p.words <= 8:
             result[k] = ("email", 0.9)
+        elif ADDRESS_START.search(text) and p.words <= 40:
+            result[k] = ("institution", 0.7)
         elif INSTITUTION_WORDS.search(text) and p.words <= 30:
             result[k] = ("institution", 0.8)
         elif looks_like_name(text):

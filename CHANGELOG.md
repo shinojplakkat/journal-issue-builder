@@ -1,5 +1,58 @@
 # Changelog
 
+## 0.13.0
+
+First run
+- No default admin/admin any more: on first start a setup asks for your own user name and password; the first
+  account is the Admin (owner) and gets a one-time recovery code. Sign-ins made by earlier test versions are
+  cleared once. The setup can also take the journal's details (title, ISSNs, publisher, editors, board, logo) or
+  be skipped, and offers to keep the current journal folder or start a new empty journal.
+- New program icon: a Kerala lamp (nilavilakku) over an open book.
+
+Logo
+- The white square around the logo is removed automatically, so the logo keeps its own shape.
+- Logo colour for each place (front cover, back cover, spine, inside pages): original, automatic (white on dark,
+  black on light), black, white, red, yellow or any colour.
+- A thin contrast outline (white on dark, black on light) wherever the logo appears, with an on/off tick.
+- The logo can go on the back cover (bottom centre, left or right) with the address.
+
+Design
+- Six style sets (Humanities Classic, Contemporary Research, Two-column Research, Quiet Minimal, Kerala Heritage,
+  Photographic). Clicking one shows the complete look in the preview (back cover, spine, front cover, article and
+  contents pages); everything can then be adjusted. A style changes only the look, never the journal's details or
+  what is shown on the pages.
+- Back cover designs chosen separately from the front.
+- Contents page styles: dots, page number at the right, page number first, thin line, title then page number.
+- A new issue keeps the previous issue's layout, style, printing, export and cover choices.
+
+Printing
+- Paper GSM and type (ordinary, chemical-free/acid-free, art paper) and cover card GSM work out the journal's
+  thickness and the spine width; a measured thickness still takes precedence.
+- Complete cover: back, spine and front on one sheet for any binding; sheet automatic (A3, else SRA3), A3, SRA3,
+  13 × 19 in or exact size.
+
+Language and journal details
+- Journal language (English, Malayalam, bilingual) and issue language (automatic, all English, all Malayalam,
+  mixed). The fixed headings and labels can be typed in Malayalam on the Journal screen; an empty line prints in
+  English; a mixed issue shows headings in both languages.
+- ISSN check-digit check, labels p-ISSN/e-ISSN (or Print/Online ISSN), and a "Check on ISSN Portal" button that
+  opens the record in the browser. Web and e-mail addresses are checked (for example ".ac.an").
+
+Submissions and issues kept in step
+- Every article in an issue has a submission record, also when it was added directly on the Issue screen.
+- Title, authors, e-mail and type corrected on either screen are copied to the other; "Add to current issue" uses
+  the details typed in Submissions.
+- The status follows the article: "In issue", "Published" with the date after a final export, back to "Accepted"
+  when removed from the issue.
+
+Fixes
+- Layout screen: the page preview is now made by the real export, for every page part, and follows changes
+  (the old sketch did not change for Article page and Contents, and ran header words together).
+- Issue list shows the full title (title: subtitle); line breaks inside titles become spaces.
+- Analyser: postal addresses ("Address: …", PIN codes) are no longer read as author names.
+- Submissions: the empty gap under "Number" on the Details tab.
+- Quiet Minimal cover: the title no longer runs into the logo.
+
 ## 0.12.0
 
 Your data across versions

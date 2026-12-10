@@ -12,14 +12,15 @@ from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import (QAbstractItemView, QDialog, QDialogButtonBox, QDoubleSpinBox,
                                QFileDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView,
                                QInputDialog, QLabel, QLineEdit, QListWidget, QPlainTextEdit, QPushButton,
-                               QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
+                               QSizePolicy, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
 from ...editorial import RECOMMENDATIONS, STATUSES, Editorial, Register, Reviewer, Submission, reviewer_by_id
 from ...settings.models import ARTICLE_TYPES
 from ..common import AppState, Worker, ask, combo, error, info, note, open_file, open_folder, set_combo
 
 DATE_HINT = "YYYY-MM-DD"
-OPEN_STATUSES = {"Received", "Under plagiarism check", "Under review", "Revision requested", "Revised"}
+OPEN_STATUSES = {"Received", "Under plagiarism check", "Under review", "Revision requested", "Revised",
+                 "Accepted", "In issue"}
 
 
 def _valid_date(text: str) -> bool:
@@ -253,7 +254,9 @@ class SubmissionsScreen(QWidget):
         page = QWidget()
         grid = QGridLayout(page)
         form = QFormLayout()
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
         self.number = QLabel()
+        self.number.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.title = QLineEdit()
         self.authors = QLineEdit()
         self.email = QLineEdit()
@@ -282,7 +285,7 @@ class SubmissionsScreen(QWidget):
         status_row.addWidget(self.decision_date, 1)
         form.addRow("Status", status_row)
         form.addRow("Notes", self.notes)
-        grid.addLayout(form, 0, 0)
+        grid.addLayout(form, 0, 0, Qt.AlignmentFlag.AlignTop)
 
         files = QGroupBox("Files")
         files_layout = QVBoxLayout(files)
@@ -416,6 +419,31 @@ class SubmissionsScreen(QWidget):
             self.register = Register()
         self.current = None
         self.fill_table()
+
+    def refresh(self) -> None:
+        """Read the register again (the Issue screen may have added or updated records)."""
+        if self.editorial is None:
+            return
+        keep = self.current.number if self.current else None
+        try:
+            self.register = self.editorial.load()
+        except (OSError, ValueError):
+            return
+        self.current = self.by_number(keep) if keep else None
+        self.fill_table()
+        self.show_current()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if self.state.journal is not None and self.editorial is not None:
+            try:
+                from ...editorial_sync import sync_issue
+
+                if self.state.issue is not None:
+                    sync_issue(self.state.journal, self.state.issue)
+            except Exception:
+                pass
+            self.refresh()
 
     def save_register(self) -> None:
         if self.editorial is not None:
@@ -578,7 +606,16 @@ class SubmissionsScreen(QWidget):
             self.state.log("Submission status", f"{sub.number}: {old_status} → {sub.status}")
         else:
             self.state.log("Submission updated", sub.number)
-        self.state.message.emit(f"{sub.number} saved")
+        try:
+            from ...editorial_sync import submission_saved
+
+            if submission_saved(self.state.journal, sub):
+                self.state.message.emit(f"{sub.number} saved; the article in {sub.issue_label} was updated too")
+                self.state.data_changed.emit()
+            else:
+                self.state.message.emit(f"{sub.number} saved")
+        except (OSError, ValueError) as problem:
+            info(self, "Article not updated", f"The article in the issue could not be updated: {problem}")
         self.fill_table()
 
     # ------------------------------------------------------------------ actions
@@ -772,15 +809,16 @@ class SubmissionsScreen(QWidget):
         def done(articles) -> None:
             if not articles:
                 return
+            from ...editorial_sync import link, submission_to_article
+
             article = articles[0]
             if sub.received:
                 article.dates["received"] = sub.received
             if sub.decision == "Accepted" and sub.decision_date:
                 article.dates["accepted"] = sub.decision_date
-            article.type = sub.article_type or article.type
+            submission_to_article(sub, article)     # the typed title, authors, e-mail and type
             issue.save_article(article)
-            sub.article_id = article.id
-            sub.issue_label = issue.load().label
+            link(sub, issue, issue.load().label, article.id)
             self.save_register()
             self.state.log("Added to issue", f"{sub.number} → {sub.issue_label}")
             self.state.data_changed.emit()

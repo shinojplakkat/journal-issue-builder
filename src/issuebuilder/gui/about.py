@@ -6,6 +6,8 @@ from .. import __version__
 
 
 RELEASES = [
+    ("0.13.0", "First-run setup, logo colours and outline, six style sets, Malayalam labels, register in step",
+     "Own user name and password at first start (no admin/admin), optional journal details; new lamp icon; logo without its white square, colour per place and contrast outline, logo on the back cover; back cover designs; six style sets with a complete-look preview; contents page styles; new issues keep the previous settings; paper GSM and type for the spine; complete cover on one sheet; journal and issue language with Malayalam headings typed by the journal; ISSN check and ISSN Portal button; every issue article in the submission register with details and status kept in step; real Layout preview; analyser and Submissions fixes."),
     ("0.12.0", "Users and roles, article first-page designs, six covers, spine settings, safer upgrades",
      "Users screen with Admin, Editor, Office staff, Viewer and own roles; five article first-page designs with tick boxes and How to cite in MLA/APA; small page logo; six cover designs and spine settings with a live preview; backup before a new version first opens a journal; backups keep working copies and exported PDFs; blind-copy, legacy-cover, landscape-table and rebuild fixes; Ghostscript in the Windows installer."),
     ("0.11.0", "Submissions, peer review, indexing files, backups, Malayalam headers",
