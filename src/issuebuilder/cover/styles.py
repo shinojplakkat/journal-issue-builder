@@ -440,7 +440,7 @@ def _minimal(journal, W, H, k, m, primary, accent, head, logo, tagline, issue_ti
     if logo:
         front.shapes.append(_logo(logo, m, H - 26 * k, 13 * k))
     front.boxes = [
-        TextBox("front_title", m, H * 0.54, W - 2 * m, H * 0.36, [
+        TextBox("front_title", m, H * 0.54, W - 2 * m, (H - 30 * k if logo else H * 0.90) - H * 0.54, [
             Line(journal.title, 28 * k, bold=True, colour=primary, align="left", font=head, after=8),
             Line(tagline, 10 * k, colour="#555555", align="left", font=head)]),
         TextBox("front_issue", m, H * 0.30, W - 2 * m, H * 0.20, [

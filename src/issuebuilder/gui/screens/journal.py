@@ -4,15 +4,17 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QPixmap
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QDesktopServices, QPixmap
 from PySide6.QtWidgets import (QFileDialog, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
                                QPlainTextEdit, QPushButton, QScrollArea, QTableWidget, QTableWidgetItem,
                                QVBoxLayout, QWidget)
 
+from ...settings import issn as issn_check
+from ...settings import labels as label_words
 from ...settings.defaults import PAGE_SIZE_CHOICES
 from ...settings.models import GLUE, STAPLE, BoardMember, JournalSettings
-from ..common import AppState, ask, combo, heading, info, note
+from ..common import AppState, ask, combo, heading, info, note, set_combo
 
 
 class JournalScreen(QWidget):
@@ -24,18 +26,31 @@ class JournalScreen(QWidget):
         self.texts: dict[str, QPlainTextEdit] = {}
         form = QFormLayout()
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        self.warnings: dict[str, QLabel] = {}
         form.addRow(heading("Publication"))
         for key, label in (("title", "Journal title"), ("short_title", "Short title (headers, spine)"),
-                           ("abbreviation", "Abbreviation"), ("print_issn", "Print ISSN"),
-                           ("e_issn", "Online ISSN"), ("frequency", "Frequency"),
+                           ("abbreviation", "Abbreviation"), ("print_issn", "Print ISSN (p-ISSN)"),
+                           ("e_issn", "Online ISSN (e-ISSN)"), ("frequency", "Frequency"),
                            ("doi_prefix", "DOI prefix (optional)"), ("cover_tagline", "Cover tagline")):
             self.fields[key] = QLineEdit()
-            form.addRow(label, self.fields[key])
+            if key in ("print_issn", "e_issn"):
+                self.fields[key].setPlaceholderText("1234-567X")
+                form.addRow(label, self._checked_row(key, portal=True))
+            else:
+                form.addRow(label, self.fields[key])
+        self.issn_labels = combo([("p", "p-ISSN / e-ISSN"), ("words", "Print ISSN / Online ISSN"),
+                                  ("brackets", "ISSN (Print) / ISSN (Online)")])
+        form.addRow("ISSN labels", self.issn_labels)
+        self.language = combo(list(label_words.LANGUAGES.items()))
+        form.addRow("Journal language", self.language)
         form.addRow(heading("Publisher"))
         for key, label in (("publisher", "Publisher"), ("address", "Address"), ("website", "Website"),
                            ("email", "Email")):
             self.fields[key] = QLineEdit()
-            form.addRow(label, self.fields[key])
+            if key in ("website", "email"):
+                form.addRow(label, self._checked_row(key))
+            else:
+                form.addRow(label, self.fields[key])
 
         form.addRow(heading("Logo"))
         self.logo_preview = QLabel("No logo")
@@ -83,6 +98,23 @@ class JournalScreen(QWidget):
             self.texts[key] = QPlainTextEdit()
             self.texts[key].setFixedHeight(64)
             form.addRow(label, self.texts[key])
+
+        form.addRow(heading("Headings and labels in Malayalam"))
+        form.addRow(note("Type the Malayalam wording for each heading or label. A line left empty prints in "
+                         "English. Malayalam issues use these; mixed issues show headings in both languages."))
+        keys = list(label_words.LABELS)
+        self.labels_table = QTableWidget(len(keys), 2)
+        self.labels_table.setHorizontalHeaderLabels(["English", "Malayalam (typed by the journal)"])
+        self.labels_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.labels_table.verticalHeader().setVisible(False)
+        self.labels_table.setMinimumHeight(260)
+        self.label_keys = keys
+        for row, key in enumerate(keys):
+            item = QTableWidgetItem(label_words.LABELS[key])
+            item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            self.labels_table.setItem(row, 0, item)
+            self.labels_table.setItem(row, 1, QTableWidgetItem(""))
+        form.addRow(self.labels_table)
 
         form.addRow(heading("Defaults for new issues"))
         self.page_size = combo(PAGE_SIZE_CHOICES)
@@ -132,8 +164,13 @@ class JournalScreen(QWidget):
             self.board.insertRow(row)
             for col, value in enumerate((member.name, member.role, member.institution)):
                 self.board.setItem(row, col, QTableWidgetItem(value))
-        from ..common import set_combo
-
+        set_combo(self.issn_labels, getattr(j, "issn_labels", "p") or "p")
+        set_combo(self.language, getattr(j, "language", "bilingual") or "bilingual")
+        own = getattr(j, "labels_ml", {}) or {}
+        for row, key in enumerate(self.label_keys):
+            self.labels_table.item(row, 1).setText(own.get(key, ""))
+        for key in self.warnings:
+            self._check(key)
         set_combo(self.page_size, j.default_page_size)
         set_combo(self.binding, j.default_binding)
         self.show_logo(j)
@@ -155,6 +192,19 @@ class JournalScreen(QWidget):
             if any(cells):
                 members.append(BoardMember(*cells))
         j.board = members
+        for key in ("print_issn", "e_issn"):
+            value = getattr(j, key)
+            if value and not issn_check.problem(value):
+                setattr(j, key, issn_check.normalise(value))
+        j.issn_labels = self.issn_labels.currentData()
+        j.language = self.language.currentData()
+        own = {}
+        for row, key in enumerate(self.label_keys):
+            item = self.labels_table.item(row, 1)
+            text = item.text().strip() if item else ""
+            if text:
+                own[key] = text
+        j.labels_ml = own
         j.default_page_size = self.page_size.currentData()
         j.default_binding = self.binding.currentData()
         return j
@@ -163,6 +213,9 @@ class JournalScreen(QWidget):
         if self.state.journal is None:
             return
         j = self.collect()
+        problems = [w.text() for w in self.warnings.values() if w.text()]
+        if problems and not ask(self, "Please check", "\n\n".join(problems) + "\n\nSave anyway?"):
+            return
         if self.loaded_title and j.title != self.loaded_title:
             if not ask(self, "Journal title changed",
                        "An ISSN is tied to the journal title. Changing the title may need a new ISSN "
@@ -172,6 +225,46 @@ class JournalScreen(QWidget):
         self.loaded_title = j.title
         self.state.data_changed.emit()
         info(self, "Saved", "Journal details saved.")
+
+    # ------------------------------------------------------------------ checks
+
+    def _checked_row(self, key: str, portal: bool = False) -> QWidget:
+        box = QWidget()
+        column = QVBoxLayout(box)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(2)
+        row = QHBoxLayout()
+        row.addWidget(self.fields[key], 1)
+        if portal:
+            button = QPushButton("Check on ISSN Portal")
+            button.setToolTip("Opens the ISSN Portal record in your web browser.")
+            button.clicked.connect(lambda: self.open_portal(key))
+            row.addWidget(button)
+        column.addLayout(row)
+        warning = QLabel("")
+        warning.setWordWrap(True)
+        warning.setStyleSheet("color: #B3261E;")
+        warning.hide()
+        column.addWidget(warning)
+        self.warnings[key] = warning
+        self.fields[key].textChanged.connect(lambda _=None: self._check(key))
+        return box
+
+    def _check(self, key: str) -> None:
+        text = self.fields[key].text()
+        if key in ("print_issn", "e_issn"):
+            message = issn_check.problem(text)
+        else:
+            message = issn_check.address_problem("email" if key == "email" else "web", text)
+        self.warnings[key].setText(message)
+        self.warnings[key].setVisible(bool(message))
+
+    def open_portal(self, key: str) -> None:
+        value = self.fields[key].text().strip()
+        if not value:
+            info(self, "ISSN Portal", "Type the ISSN first.")
+            return
+        QDesktopServices.openUrl(QUrl(issn_check.portal_url(value)))
 
     # ------------------------------------------------------------------ logo / board
 

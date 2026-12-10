@@ -9,6 +9,12 @@ journals (it copies no publisher's branding):
   shaded abstract, accent colour block on the cover.
 - Two-column Research: science style, full-width title block followed by two
   columns of text, contents ("In this issue") on the front cover.
+- Quiet Minimal, Kerala Heritage and Photographic (added in 0.13).
+
+Used as "style sets" (keep my details ticked) a template changes only the
+look: fonts, sizes, colours, covers, back cover, spine, the article first page
+and the contents style. What is shown (dates, DOI, citation, page logo) and the
+journal's own details are left as they are.
 
 Choosing a template sets the design of everything. Unless the editor keeps
 their own details, it also fills in the template's sample journal details.
@@ -37,6 +43,7 @@ class Template:
     journal: dict = field(default_factory=dict)       # sample details
     issue_title: str = ""
     cover_pattern: str = "solid"
+    look: dict = field(default_factory=dict)          # the rest of the look (style sets, 0.13)
 
 
 _BOARD = [
@@ -99,6 +106,9 @@ TEMPLATES: dict[str, Template] = {
         ),
         issue_title="Special Issue: Lineage, Memory and the Stage",
         cover_pattern="solid",
+        look=dict(first_page_design="classic", authors_placement="below_title", contents_style="dots",
+                  back_design="style", back_logo_position="none", spine_title="full",
+                  spine_background="", spine_text_color="#FFFFFF", logo_outline=True),
     ),
     "contemporary": Template(
         key="contemporary",
@@ -133,6 +143,9 @@ TEMPLATES: dict[str, Template] = {
         ),
         issue_title="",
         cover_pattern="solid",
+        look=dict(first_page_design="modern", authors_placement="below_title", contents_style="right",
+                  back_design="about", back_logo_position="bottom_left", spine_title="full",
+                  spine_background="#E36414", spine_text_color="#FFFFFF", logo_outline=True),
     ),
     "research": Template(
         key="research",
@@ -167,8 +180,119 @@ TEMPLATES: dict[str, Template] = {
         ),
         issue_title="",
         cover_pattern="solid",
+        look=dict(first_page_design="boxed", authors_placement="left_column", contents_style="number_first",
+                  back_design="notes", back_logo_position="bottom_center", spine_title="short",
+                  spine_background="", spine_text_color="#FFFFFF", logo_outline=True),
+    ),
+    "minimal": Template(
+        key="minimal",
+        name="Quiet Minimal",
+        description="White, spacious and typographic: large title on a plain cover, thin rules, "
+                    "no pictures; page number after a dash in the contents.",
+        primary="#222222", accent="#9A3B3B", pale="#FFFFFF",
+        cover_style="minimal", page_size="170x240", columns=1,
+        layout=dict(body_font="Liberation Serif", heading_font="Liberation Sans",
+                    body_pt=10.5, line_pt=14, title_pt=18, subtitle_pt=12, h1_pt=11.5, h2_pt=10.5,
+                    abstract_pt=9.5, ref_pt=9, footnote_pt=8.5, header_pt=7.5, number_pt=9,
+                    margin_top=22, margin_bottom=24, margin_inside=22, margin_outside=20,
+                    paragraph_alignment="left", title_alignment="left", abstract_style="ruled",
+                    header_on=True, header_left="journal", header_right="article",
+                    number_position="outside", citation_line=True,
+                    body_color="#222222", heading_color="#222222"),
+        journal=dict(
+            title="Notes on Theatre and Movement",
+            short_title="Notes on Theatre and Movement",
+            abbreviation="Notes Theatre Mov.",
+            frequency="Annual",
+            cover_tagline="",
+            aims_scope=("Notes on Theatre and Movement publishes essays, documentation and conversations "
+                        "on theatre, dance and movement practice."),
+            back_cover_text="",
+            copyright_text="© 2027 The authors. Published by Sample University Press.",
+            notes_for_authors="Essays of 4,000–7,000 words. References follow the MLA Handbook (9th edition).",
+            reference_style="mla9",
+        ),
+        issue_title="",
+        cover_pattern="solid",
+        look=dict(first_page_design="ruled", authors_placement="below_title", contents_style="dash",
+                  back_design="contact", back_logo_position="bottom_center", spine_title="full",
+                  spine_background="#FFFFFF", spine_text_color="#222222", logo_outline=False),
+    ),
+    "heritage": Template(
+        key="heritage",
+        name="Kerala Heritage",
+        description="Deep maroon with a gold double frame, centred serif titles, picture in a panel; "
+                    "a traditional, festive look.",
+        primary="#6B1E1E", accent="#C9A227", pale="#FBF5E6",
+        cover_style="heritage", page_size="A4", columns=1,
+        layout=dict(body_font="Liberation Serif", heading_font="Liberation Serif",
+                    body_pt=11, line_pt=14.5, title_pt=18, subtitle_pt=13, h1_pt=12, h2_pt=11,
+                    abstract_pt=10, ref_pt=9.5, footnote_pt=9, header_pt=8.5, number_pt=9.5,
+                    margin_top=24, margin_bottom=24, margin_inside=25, margin_outside=20,
+                    paragraph_alignment="justify", title_alignment="center", abstract_style="ruled",
+                    header_on=True, header_left="journal", header_right="article",
+                    number_position="centre", citation_line=True,
+                    body_color="#1A1A1A", heading_color="#6B1E1E"),
+        journal=dict(
+            title="Journal of Classical Performing Arts",
+            short_title="J. Class. Perform. Arts",
+            abbreviation="J. Class. Perform. Arts",
+            frequency="Biannual",
+            cover_tagline="A bilingual journal of the classical arts of Kerala",
+            aims_scope=("The Journal of Classical Performing Arts publishes research in English and "
+                        "Malayalam on Kathakali, Koodiyattam, Mohiniyattam, Thullal and the music and "
+                        "percussion traditions of Kerala."),
+            back_cover_text="",
+            copyright_text="© 2027 The authors. Published by Sample University Press.",
+            notes_for_authors=("Articles in English or Malayalam, 5,000–8,000 words, with an abstract and "
+                               "keywords. References follow the MLA Handbook (9th edition)."),
+            reference_style="mla9",
+        ),
+        issue_title="",
+        cover_pattern="solid",
+        look=dict(first_page_design="classic", authors_placement="below_title", contents_style="dots",
+                  back_design="style", back_logo_position="bottom_center", spine_title="full",
+                  spine_background="", spine_text_color="#C9A227", logo_outline=True),
+    ),
+    "photo": Template(
+        key="photo",
+        name="Photographic",
+        description="A full-bleed photograph on the cover with the title at the foot; modern article "
+                    "pages; thin line leaders in the contents.",
+        primary="#14213D", accent="#FCA311", pale="#F2F2F2",
+        cover_style="photo", page_size="A4", columns=1,
+        layout=dict(body_font="Liberation Serif", heading_font="Liberation Sans",
+                    body_pt=10.5, line_pt=14, title_pt=18, subtitle_pt=12.5, h1_pt=12, h2_pt=10.5,
+                    abstract_pt=9.5, ref_pt=9, footnote_pt=8.5, header_pt=8, number_pt=9,
+                    margin_top=22, margin_bottom=22, margin_inside=22, margin_outside=18,
+                    paragraph_alignment="justify", title_alignment="left", abstract_style="shaded",
+                    header_on=True, header_left="journal", header_right="article",
+                    number_position="outside", citation_line=True,
+                    body_color="#111111", heading_color="#14213D"),
+        journal=dict(
+            title="Stage and Image",
+            short_title="Stage and Image",
+            abbreviation="Stage Image",
+            frequency="Quarterly",
+            cover_tagline="Performance, documentation and visual culture",
+            aims_scope=("Stage and Image publishes research on performance documentation, photography "
+                        "and film of the performing arts, and visual culture."),
+            back_cover_text="",
+            copyright_text="© 2027 The authors. Published by Sample University Press.",
+            notes_for_authors=("Articles of 5,000–7,000 words with up to ten images. References follow APA "
+                               "style (7th edition)."),
+            reference_style="apa7",
+        ),
+        issue_title="",
+        cover_pattern="solid",
+        look=dict(first_page_design="modern", authors_placement="below_title", contents_style="line",
+                  back_design="picture", back_logo_position="bottom_right", spine_title="short",
+                  spine_background="#14213D", spine_text_color="#FCA311", logo_outline=True),
     ),
 }
+
+# The style sets (0.13) are these templates used with "keep my details": the look only.
+STYLE_SETS = TEMPLATES
 
 DEFAULT_TEMPLATE = "classic"
 
@@ -188,6 +312,11 @@ def apply_template(key: str, journal: JournalSettings, issue: IssueSettings | No
     journal.cover_title_color = "#FFFFFF"
     journal.cover_title_font = t.layout["heading_font"]
     journal.default_page_size = t.page_size
+    journal.style_set = t.key
+    for name in ("back_design", "back_logo_position", "spine_title", "spine_background", "spine_text_color",
+                 "logo_outline"):
+        if name in t.look:
+            setattr(journal, name, t.look[name])
     if not keep_details:
         for name, value in {**_COMMON, **t.journal}.items():
             if name == "board":
@@ -199,8 +328,16 @@ def apply_template(key: str, journal: JournalSettings, issue: IssueSettings | No
     # Keep the editor's script fonts and parts choices; replace the typography.
     old = issue.layout
     for name in ("indic_font", "script_fonts", "script_sizes", "ocr_languages", "parts_on", "starts_on",
-                 "roman_front_matter", "first_arabic_page", "blank_page_text", "enforce_journal_typography"):
-        setattr(layout, name, getattr(old, name))
+                 "roman_front_matter", "first_arabic_page", "blank_page_text", "enforce_journal_typography",
+                 # what is shown (content choices) stays the editor's; a style changes only the look
+                 "show_affiliations", "show_orcid", "show_email", "show_dates", "show_doi", "show_abstract",
+                 "show_keywords", "cite_mla", "cite_apa", "page_logo_every_page", "page_logo_first_page",
+                 "page_logo_position", "page_logo_size_mm"):
+        if hasattr(old, name):
+            setattr(layout, name, getattr(old, name))
+    for name in ("first_page_design", "authors_placement", "contents_style"):
+        if name in t.look:
+            setattr(layout, name, t.look[name])
     layout.page_size = t.page_size
     layout.columns = t.columns
     for name, value in t.layout.items():

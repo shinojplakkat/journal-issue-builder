@@ -131,11 +131,40 @@ class JournalFolder:
         path = self.issues_dir / settings.slug
         if (path / "issue.json").exists():
             raise FileExistsError(f"Volume {volume}, Issue {number} already exists.")
+        previous = self.list_issues()
         issue = IssueFolder(self, path)
         for sub in ("originals", "work", "articles", "output", "assets"):
             (path / sub).mkdir(parents=True, exist_ok=True)
+        if previous:
+            _carry_over(previous[-1], settings, issue)
         issue.save(settings)
         return issue
+
+
+def _carry_over(previous: "IssueFolder", settings: IssueSettings, issue: "IssueFolder") -> None:
+    """A new issue keeps the latest issue's layout, printing, export and cover choices (and pictures)."""
+    import copy
+    import shutil
+
+    try:
+        old = previous.load()
+    except Exception:
+        return
+    settings.layout = copy.deepcopy(old.layout)
+    settings.printing = copy.deepcopy(old.printing)
+    settings.printing.measured_stack_mm = 0     # a measured stack belongs to the old issue's pages
+    settings.export = copy.deepcopy(old.export)
+    settings.cover = copy.deepcopy(old.cover)
+    settings.cover.spine_text = ""          # the spine text names the old issue
+    settings.language = old.language
+    settings.inside_front_cover = old.inside_front_cover
+    settings.inside_back_cover = old.inside_back_cover
+    for name in (settings.cover.front_image, settings.cover.back_image, settings.cover.logo_image):
+        if name and (previous.assets / name).is_file():
+            try:
+                shutil.copy2(previous.assets / name, issue.assets / name)
+            except OSError:
+                pass
 
 
 class IssueFolder:

@@ -21,13 +21,19 @@ from .outputs.interior import build_interior
 from .sample_articles import write_samples
 from .settings.load_save import IssueFolder, JournalFolder, read_json, write_json
 
-PAGES = [("front_cover", "Front cover"), ("spread", "Whole cover with spine"), ("title_page", "Title page"),
+PAGES = [("look", "Complete look"), ("front_cover", "Front cover"), ("spread", "Whole cover with spine"), ("title_page", "Title page"),
          ("contents", "Contents"), ("article_first", "Article: first page"), ("article_next", "Article: next page"),
          ("back_cover", "Back cover")]
+# The other parts of an issue, for the Layout screen (made when all_parts is asked).
+PART_PAGES = [("inside_front_cover", "Inside front cover"), ("imprint", "Copyright and imprint"),
+              ("masthead", "Editorial board"), ("author_index", "Author index"),
+              ("aims_scope", "Aims and scope"), ("notes_for_authors", "Notes for authors"),
+              ("inside_back_cover", "Inside back cover")]
 
 
-def _fingerprint(journal_folder: JournalFolder, issue_folder: IssueFolder, ids: list[str]) -> str:
+def _fingerprint(journal_folder: JournalFolder, issue_folder: IssueFolder, ids: list[str], extra: str = "") -> str:
     digest = hashlib.sha256()
+    digest.update(extra.encode())
     for path in (journal_folder.journal_file, issue_folder.issue_file):
         digest.update(path.read_bytes())
     for folder in (journal_folder.assets, issue_folder.assets):
@@ -38,7 +44,7 @@ def _fingerprint(journal_folder: JournalFolder, issue_folder: IssueFolder, ids: 
         f = issue_folder.article_file(article_id)
         if f.is_file():
             digest.update(f.read_bytes())
-    digest.update(b"preview-2")
+    digest.update(b"preview-3")
     return digest.hexdigest()
 
 
@@ -84,17 +90,62 @@ def _spread(journal: JournalFolder, settings, covers, interior_pages: int, work:
     return buffer.getvalue()
 
 
+def _look(images: dict[str, bytes]) -> bytes:
+    """The whole style at a glance: back, spine and front on top; article and contents pages below."""
+    from PIL import Image
+
+    def load(name):
+        return Image.open(io.BytesIO(images[name])).convert("RGB") if name in images else None
+
+    top = load("spread")
+    if top is None:
+        raise KeyError("spread")
+    pages = [p for p in (load("article_first"), load("contents"), load("title_page")) if p is not None][:2]
+    gap = 16
+    width = top.width
+    rows = [top]
+    if pages:
+        h = int(top.height * 0.92)
+        scaled = [p.resize((max(1, int(p.width * h / p.height)), h)) for p in pages]
+        row = Image.new("RGB", (sum(p.width for p in scaled) + gap * (len(scaled) - 1), h), "#E7EDF4")
+        x = 0
+        for p in scaled:
+            row.paste(p, (x, 0))
+            x += p.width + gap
+        if row.width > width:
+            row = row.resize((width, int(row.height * width / row.width)))
+        rows.append(row)
+    sheet = Image.new("RGB", (width, sum(r.height for r in rows) + gap * (len(rows) - 1)), "#E7EDF4")
+    y = 0
+    for r in rows:
+        sheet.paste(r, ((width - r.width) // 2, y))
+        y += r.height + gap
+    buffer = io.BytesIO()
+    sheet.save(buffer, "PNG")
+    return buffer.getvalue()
+
+
 def build_preview(journal_folder: JournalFolder, issue_folder: IssueFolder, work: Path,
-                  progress: Callable[[str], None] | None = None, width_px: int = 560) -> dict[str, bytes]:
-    """Return {page key: PNG} for the pages in PAGES that exist."""
+                  progress: Callable[[str], None] | None = None, width_px: int = 560,
+                  layout=None, all_parts: bool = False) -> dict[str, bytes]:
+    """Return {page key: PNG} for the pages in PAGES (and PART_PAGES when all_parts) that exist.
+
+    layout: unsaved layout settings to show instead of the issue's saved ones.
+    all_parts: switch every page part on for the preview, so each can be seen.
+    """
+    import json
+
     say = progress or (lambda message: None)
     settings = issue_folder.load()
     real = [a for a in issue_folder.load_articles(settings) if a.import_status == "ok"][:2]
     ids = [a.id for a in real]
-    key = _fingerprint(journal_folder, issue_folder, ids)
+    extra = (json.dumps(layout.to_dict(), sort_keys=True, default=str) if layout is not None else "") + \
+        ("all" if all_parts else "")
+    key = _fingerprint(journal_folder, issue_folder, ids, extra)
+    names = [name for name, _ in PAGES + PART_PAGES]
     cache = work / "cache"
     if (cache / "key").is_file() and (cache / "key").read_text() == key:
-        return {name: (cache / f"{name}.png").read_bytes() for name, _ in PAGES if (cache / f"{name}.png").is_file()}
+        return {name: (cache / f"{name}.png").read_bytes() for name in names if (cache / f"{name}.png").is_file()}
 
     root = work / "copy"
     shutil.rmtree(root, ignore_errors=True)
@@ -128,6 +179,23 @@ def build_preview(journal_folder: JournalFolder, issue_folder: IssueFolder, work
         say("Preparing sample articles")
         import_files(issue, issue.load(), write_samples(work / "samples"))
 
+    if layout is not None or all_parts:
+        import copy
+
+        changed = issue.load()
+        if layout is not None:
+            changed.layout = copy.deepcopy(layout)
+        if all_parts:
+            changed.layout.parts_on = {name: True for name in changed.layout.parts_on}
+            for name in ("inside_front_cover", "inside_back_cover", "aims_scope", "notes_for_authors"):
+                changed.layout.parts_on[name] = True
+            changed.layout.parts_on["author_index"] = True
+            if not changed.inside_front_cover.strip():
+                changed.inside_front_cover = "Inside front cover: notes or advertising appear here."
+            if not changed.inside_back_cover.strip():
+                changed.inside_back_cover = "Inside back cover: notes or advertising appear here."
+        issue.save(changed)
+
     say("Laying out the pages")
     plan = make_plan(journal, issue, say)
     say("Making the covers")
@@ -142,6 +210,8 @@ def build_preview(journal_folder: JournalFolder, issue_folder: IssueFolder, work
             wanted["title_page"] = spec
         elif spec.element == "contents" and "contents" not in wanted:
             wanted["contents"] = spec
+        elif all_parts and spec.element in dict(PART_PAGES) and spec.element not in wanted:
+            wanted[spec.element] = spec
         elif spec.role == "article" and spec.first_of_article and "article_first" not in wanted:
             wanted["article_first"] = spec
         elif spec.role == "article" and "article_first" in wanted and "article_next" not in wanted \
@@ -163,6 +233,11 @@ def build_preview(journal_folder: JournalFolder, issue_folder: IssueFolder, work
     images["back_cover"] = _render(covers.back, 0, width_px)
     try:
         images["spread"] = _spread(journal, issue_settings, covers, len(plan.pages), work, width_px)
+    except Exception:
+        pass
+
+    try:
+        images["look"] = _look(images)
     except Exception:
         pass
 

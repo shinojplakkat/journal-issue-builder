@@ -534,8 +534,12 @@ class IssueScreen(QWidget):
         self.year = int_spin(2027, 1900, 2200)
         self.title = QLineEdit()
         self.title.setPlaceholderText("Optional issue title")
+        from ...settings.labels import ISSUE_LANGUAGES
+
+        self.language = combo(list(ISSUE_LANGUAGES.items()))
+        self.language.setToolTip("Decides the language of the headings and labels (Contents, Volume, …).")
         for label, widget in (("Volume", self.volume), ("Issue", self.number), ("Month", self.month),
-                              ("Year", self.year), ("Title", self.title)):
+                              ("Year", self.year), ("Title", self.title), ("Language", self.language)):
             row.addWidget(QLabel(label))
             row.addWidget(widget, 2 if widget is self.title else 0)
         save = QPushButton("Save")
@@ -586,6 +590,7 @@ class IssueScreen(QWidget):
         from ..common import set_combo
 
         set_combo(self.month, s.month)
+        set_combo(self.language, getattr(s, "language", "auto") or "auto")
         self.year.setValue(s.year)
         self.title.setText(s.title)
         self.articles = self.state.issue.load_articles(s)
@@ -596,7 +601,8 @@ class IssueScreen(QWidget):
             pages = f"{a.start_page}–{a.end_page}" if a.start_page else (str(a.page_count) if a.page_count else "")
             if pages and not s.pages_up_to_date:
                 pages += " (old)"
-            values = [str(n), a.title or a.source_name, a.author_names, a.type, MODE_LABELS.get(a.mode, a.mode),
+            full_title = f"{a.title}: {a.subtitle}" if a.title and getattr(a, "subtitle", "") else a.title
+            values = [str(n), full_title or a.source_name, a.author_names, a.type, MODE_LABELS.get(a.mode, a.mode),
                       pages, STATUS_LABELS.get(a.review_status, a.review_status)]
             if a.source_kind == "pdf" and a.pdf_text_status == "ocr_required":
                 values[6] = "OCR required"
@@ -637,6 +643,7 @@ class IssueScreen(QWidget):
         s.month = self.month.currentData()
         s.year = self.year.value()
         s.title = self.title.text().strip()
+        s.language = self.language.currentData()
         s.volume, s.number = self.volume.value(), self.number.value()
         try:
             issue.save(s)   # renames the folder if the number changed; refuses a duplicate

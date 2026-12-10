@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
-from html import escape
-
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFontComboBox, QFormLayout, QGridLayout, QGroupBox,
-                               QHBoxLayout, QLabel, QPushButton, QScrollArea, QTabWidget, QTextBrowser,
+                               QHBoxLayout, QLabel, QPushButton, QScrollArea, QTabWidget,
                                QTextEdit, QVBoxLayout, QWidget)
 
 from ...settings.defaults import PAGE_SIZE_CHOICES
 from ...settings.models import ANY, LEFT, RIGHT, LayoutSettings
-from ...settings.designs import palette
 from ...settings.script_fonts import SUPPORTED_SCRIPTS, import_user_font
-from ..common import AppState, info, int_spin, note, set_combo, spin
+from ..common import AppState, Worker, info, int_spin, note, set_combo, spin
 
 SIZES = [("body_pt", "Body text"), ("line_pt", "Body line spacing"), ("title_pt", "Article title"),
          ("subtitle_pt", "Subtitle"), ("h1_pt", "Heading 1"), ("h2_pt", "Heading 2"),
@@ -25,6 +24,13 @@ PARTS = [("inside_front_cover", "Inside front cover"), ("title_page", "Title pag
          ("contents", "Contents"), ("article", "Each article"), ("author_index", "Author index (end)"),
          ("aims_scope", "Aims and scope (end)"), ("notes_for_authors", "Notes for authors (end)"),
          ("inside_back_cover", "Inside back cover")]
+PREVIEW_CHOICES = [("front_cover", "Front cover"), ("inside_front_cover", "Inside front cover"),
+                   ("title_page", "Title page"), ("imprint", "Copyright and imprint"),
+                   ("masthead", "Editorial board"), ("contents", "Contents"),
+                   ("article_first", "Article: first page"), ("article_next", "Article: next page"),
+                   ("author_index", "Author index"), ("aims_scope", "Aims and scope"),
+                   ("notes_for_authors", "Notes for authors"), ("inside_back_cover", "Inside back cover"),
+                   ("back_cover", "Back cover"), ("spread", "Whole cover with spine")]
 SIDES = [(RIGHT, "Right page"), (LEFT, "Left page"), (ANY, "Any page")]
 HEADER_CHOICES = [("journal", "Journal short title"), ("article", "Article short title"), ("none", "Nothing")]
 FONT_PROFILES = {
@@ -210,22 +216,26 @@ class LayoutScreen(QWidget):
 
         page_preview_group = QGroupBox("Live page preview")
         preview_layout = QVBoxLayout(page_preview_group)
-        self.preview_element = combo([
-            ("front_cover", "Front cover"), ("back_cover", "Back cover"),
-            ("title_page", "Title page"), ("imprint", "Copyright and imprint"),
-            ("masthead", "Editorial board"), ("contents", "Contents"), ("article", "Article page"),
-            ("aims_scope", "Aims and scope"), ("notes_for_authors", "Notes for authors"),
-            ("inside_front_cover", "Inside front cover"), ("inside_back_cover", "Inside back cover"),
-        ])
-        self.page_preview = QTextBrowser()
+        self.preview_element = combo([(key, label) for key, label in PREVIEW_CHOICES])
+        self.page_note = note("")
+        self.page_preview = QLabel()
+        self.page_preview.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
         self.page_preview.setMinimumHeight(430)
-        self.page_preview.setMaximumWidth(520)
-        self.page_preview.setStyleSheet("background: #e7edf4; border: 0;")
+        picture_scroll = QScrollArea()
+        picture_scroll.setWidgetResizable(True)
+        picture_scroll.setWidget(self.page_preview)
+        picture_scroll.setMinimumHeight(460)
+        picture_scroll.setStyleSheet("background: #e7edf4; border: 0;")
         preview_layout.addWidget(self.preview_element)
-        preview_layout.addWidget(self.page_preview)
-        self.preview_element.currentIndexChanged.connect(self.update_page_preview)
-        for check in self.part_on.values():
-            check.toggled.connect(self.update_page_preview)
+        preview_layout.addWidget(self.page_note)
+        preview_layout.addWidget(picture_scroll, 1)
+        self.preview_images: dict[str, bytes] = {}
+        self.preview_worker: Worker | None = None
+        self.preview_timer = QTimer(self)
+        self.preview_timer.setSingleShot(True)
+        self.preview_timer.setInterval(1500)
+        self.preview_timer.timeout.connect(self.make_page_preview)
+        self.preview_element.currentIndexChanged.connect(self.show_page_preview)
 
         save = QPushButton("Save layout")
         save.setDefault(True)
@@ -319,107 +329,67 @@ class LayoutScreen(QWidget):
         self.preview.setHtml(html)
 
     def update_page_preview(self, *_args) -> None:
-        issue_folder = self.state.issue
-        journal_folder = self.state.journal
-        if issue_folder is None or journal_folder is None:
-            self.page_preview.setHtml("<p>Open a journal issue to preview its pages.</p>")
+        """A setting changed: make the real preview again a moment later."""
+        if self.state.issue is None or self.state.journal is None:
+            self.page_preview.clear()
+            self.page_note.setText("Open a journal issue to preview its pages.")
             return
-        settings = issue_folder.load()
-        journal = journal_folder.load_journal()
-        selected = self.preview_element.currentData()
-        enabled = settings.layout.parts_on.get(selected, True)
-        if selected in self.part_on:
-            enabled = self.part_on[selected].isChecked()
-        esc = lambda value: escape(str(value or ""))
-        body_font = esc(self.body_font.currentText() or settings.layout.body_font)
-        heading_font = esc(self.heading_font.currentText() or settings.layout.heading_font)
-        size = self.body_size.value()
-        alignment = self.paragraph_alignment.currentData() or "justify"
-        paragraph_spacing = self.paragraph_space_after.value()
-        primary, accent, pale = palette(journal)
-        logo = journal_folder.logo_path(journal)
-        logo_html = (f"<img src='{logo.resolve().as_uri()}' style='max-width:110px; max-height:70px; margin:8px 0 18px'>"
-                     if logo and logo.is_file() and selected == "title_page" else "")
-        articles = issue_folder.load_articles(settings)
-        if selected == "front_cover":
-            contents = (f"<div class='cover-mark'>[JOURNAL LOGO]</div><h1>{esc(journal.title)}</h1>"
-                        f"<h2>{esc(settings.title or journal.cover_tagline)}</h2>"
-                        f"<p>Volume {settings.volume} · Issue {settings.number} · {esc(settings.month)} {settings.year}</p>"
-                        f"<p>{esc(journal.print_issn)}</p><div class='publisher'>{esc(journal.publisher)}</div>")
-        elif selected == "back_cover":
-            contents = (f"<h2>{esc(journal.title)}</h2><p>{esc(journal.back_cover_text or journal.aims_scope)}</p>"
-                        f"<p><b>Submit your work</b><br>{esc(journal.website)}</p>"
-                        f"<p>{esc(journal.publisher)} · {esc(journal.email)}</p>")
-        elif selected == "title_page":
-            issn = " · ".join(value for value in (
-                f"Print ISSN {journal.print_issn}" if journal.print_issn else "",
-                f"Online ISSN {journal.e_issn}" if journal.e_issn else "") if value)
-            contents = (f"{logo_html}<h1>{esc(journal.title)}</h1>"
-                        f"<h2>{esc(settings.title)}</h2>"
-                        f"<p>{esc(journal.cover_tagline)}</p>"
-                        f"<p>Volume {settings.volume} · Issue {settings.number} · {esc(settings.month)} {settings.year}</p>"
-                        f"<p>{esc(issn)}</p><div class='publisher'>{esc(journal.publisher)}</div>")
-        elif selected == "imprint":
-            contents = (f"<h2>{esc(journal.title)}</h2><p>{esc(journal.frequency)} journal · "
-                        f"Volume {settings.volume} · Issue {settings.number} · {settings.year}</p>"
-                        f"<p>{esc(journal.publisher)}<br>{esc(journal.address)}</p>"
-                        f"<p><b>Contact</b><br>{esc(journal.website)}<br>{esc(journal.email)}</p>"
-                        f"<p>{esc(journal.copyright_text)}</p><p>{esc(journal.licence)}</p>")
-        elif selected == "masthead":
-            people = ([f"<li><b>{esc(journal.editor_in_chief)}</b> — Editor-in-Chief</li>"
-                       if journal.editor_in_chief else ""] +
-                      [f"<li>{esc(name)} — Editor</li>" for name in journal.editors] +
-                      [f"<li>{esc(person.name)} — {esc(person.role)} · {esc(person.institution)}</li>"
-                       for person in journal.board])
-            contents = (f"<h2>{esc(journal.title)}</h2><h3>{esc(journal.editorial_heading or 'Editorial Board')}</h3>"
-                        f"<ul>{''.join(people)}</ul>")
-        elif selected == "contents":
-            rows = "".join(f"<li>{esc(article.title or article.source_name)}"
-                           f"<br><small>{esc(', '.join(article.authors))}</small></li>" for article in articles)
-            contents = (f"<h2>{esc(journal.contents_heading or 'Contents')}</h2>"
-                        f"<p>Volume {settings.volume} · Issue {settings.number}</p><ol>{rows}</ol>")
-        elif selected == "article":
-            article = next((a for a in articles if a.include), None)
-            title = article.title if article else "Sample article title"
-            authors = ", ".join(article.authors) if article else "Author Name"
-            contents = (f"<h2>{esc(title)}</h2><p class='byline'>{esc(authors)}</p>"
-                        "<h3>Abstract</h3><p>Abstract text appears here in the selected body font and size.</p>"
-                        "<h3>Introduction</h3><p>Article text begins here. This preview shows the page structure "
-                        "and typography; the final article is laid out from the submitted manuscript.</p>")
-        elif selected == "aims_scope":
-            contents = f"<h2>Aims and Scope</h2><p>{esc(journal.aims_scope)}</p>"
-        elif selected == "notes_for_authors":
-            contents = f"<h2>Notes for Authors</h2><p>{esc(journal.notes_for_authors)}</p>"
-        else:
-            text = settings.inside_front_cover if selected == "inside_front_cover" else settings.inside_back_cover
-            contents = f"<p>{esc(text) if text else 'Inside-cover notes or advertising appear here.'}</p>"
-        status = "" if enabled else "<p class='status'>This page is currently turned off in Page parts.</p>"
-        margin_top = max(10, min(50, int(self.margins["margin_top"].value() * 1.1)))
-        margin_bottom = max(10, min(50, int(self.margins["margin_bottom"].value() * 1.1)))
-        margin_inside = max(10, min(50, int(self.margins["margin_inside"].value() * 1.1)))
-        margin_outside = max(10, min(50, int(self.margins["margin_outside"].value() * 1.1)))
-        page_header = (f"<div class='page-header'>{esc(journal.short_title)}"
-                       f"<span>{esc(settings.title or 'Current issue')}</span></div>"
-                       if self.header_on.isChecked() and selected not in ("front_cover", "back_cover", "title_page",
-                                                                            "inside_front_cover") else "")
-        page_number = ("<div class='page-number'>1</div>"
-                       if selected not in ("front_cover", "back_cover", "title_page", "inside_front_cover") else "")
-        preview_bg = primary if selected == "front_cover" else pale if selected == "back_cover" else "#ffffff"
-        preview_fg = "#ffffff" if selected == "front_cover" else "#1f2937"
-        preview_heading = "#ffffff" if selected == "front_cover" else primary
-        html = ("<html><body style='background:#e7edf4; margin:12px;'>"
-                f"<article style='box-sizing:border-box; width:300px; min-height:390px; margin:auto; "
-                f"padding:{margin_top}px {margin_outside}px {margin_bottom}px {margin_inside}px; "
-                f"background:{preview_bg}; color:{preview_fg}; border-bottom:5px solid {accent}; "
-                f"box-shadow:0 2px 8px #94a3b8; font-family:{body_font}; font-size:{size}pt; "
-                f"line-height:1.4; text-align:{alignment};'>"
-                f"<style>p{{margin-bottom:{paragraph_spacing}pt}} h1,h2,h3{{font-family:{heading_font};text-align:center;color:{preview_heading}}} h1{{font-size:1.45em}} "
-                "h2{font-size:1.2em} h3{font-size:1em} .publisher{text-align:center;margin-top:55px} "
-                ".byline{text-align:center;font-style:italic} .status{color:#b45309;font-size:9pt} "
-                ".page-header{font-size:8pt;border-bottom:1px solid #94a3b8;padding-bottom:8px;margin-bottom:18px} "
-                ".page-header span{float:right} .page-number{position:absolute;bottom:20px;right:24px;font-size:9pt}"
-                f"</style>{status}{page_header}{contents}{page_number}</article></body></html>")
-        self.page_preview.setHtml(html)
+        self.page_note.setText("Updating the preview…")
+        self.preview_timer.start()
+
+    def make_page_preview(self) -> None:
+        journal_folder, issue_folder = self.state.journal, self.state.issue
+        if journal_folder is None or issue_folder is None or not self.isVisible():
+            return
+        if self.preview_worker is not None and self.preview_worker.isRunning():
+            self.preview_timer.start()
+            return
+        from ...preview import build_preview
+
+        try:
+            layout = self.collect()
+        except Exception:
+            return
+        work = issue_folder.work / "_layout_preview"
+        self.preview_worker = Worker(lambda progress: build_preview(journal_folder, issue_folder, work, progress,
+                                                                    layout=layout, all_parts=True), self)
+        self.preview_worker.progress.connect(self.page_note.setText)
+        self.preview_worker.finished_ok.connect(self.page_preview_ready)
+        self.preview_worker.failed.connect(lambda text: self.page_note.setText("The preview could not be made: "
+                                                                                + text.splitlines()[-1][:200]))
+        self.preview_worker.start()
+
+    def page_preview_ready(self, images: dict) -> None:
+        self.preview_images = images
+        self.show_page_preview()
+
+    def show_page_preview(self, *_args) -> None:
+        key = self.preview_element.currentData()
+        data = self.preview_images.get(key)
+        notes = []
+        if key in self.part_on and not self.part_on[key].isChecked():
+            notes.append("This page is switched off in 'Parts of the issue'; it is shown so you can see how "
+                         "it would look.")
+        if not data:
+            self.page_preview.clear()
+            if self.preview_images:
+                notes.append("This page has no content yet (for example, an empty text on the Journal screen).")
+            elif not (self.preview_worker and self.preview_worker.isRunning()):
+                self.update_page_preview()
+            self.page_note.setText(" ".join(notes))
+            return
+        pixmap = QPixmap()
+        pixmap.loadFromData(data, "PNG")
+        if pixmap.width() > 480:
+            pixmap = pixmap.scaledToWidth(480, Qt.TransformationMode.SmoothTransformation)
+        self.page_preview.setPixmap(pixmap)
+        notes.append("Made by the real export with unsaved changes included.")
+        self.page_note.setText(" ".join(notes))
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if self.state.issue is not None:
+            self.update_page_preview()     # quick when nothing changed (the preview is cached)
 
     def show_settings(self, l: LayoutSettings) -> None:
         set_combo(self.page_size, l.page_size)
