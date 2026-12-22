@@ -136,8 +136,8 @@ def test_window_and_screens(qapp, tmp_path, monkeypatch):
     design.load()
     design.radios["contemporary"].click()
     journal = window.state.journal.load_journal()
-    assert journal.design_template == "contemporary" and journal.reference_style == "apa7"
-    assert journal.title == "My Test Journal", "a style never changes the journal's details"
+    assert journal.design_template == "contemporary" and journal.reference_style == "mla9"
+    assert journal.title == "My Test Journal", "a style never changes the journal's details (incl. references)"
     assert issue.load().layout.page_size == "170x240"
     assert issue.load().cover.front_image.startswith("cover_")
     assert not hasattr(design, "keep_details"), "the sample-details option was removed"

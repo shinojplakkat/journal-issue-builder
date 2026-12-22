@@ -32,6 +32,7 @@ jobs:
       - name: Tests (formulas, full pipeline, program window)
         env:
           QT_QPA_PLATFORM: offscreen
+          PYTHONUTF8: "1"          # Malayalam text in a failure report must not stop pytest itself
         run: python -m pytest -v -p no:cacheprovider
       - name: Build program folder
         run: python packaging/build_app.py
