@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.13.1
+
+Corrections kept in step
+- A correction of the title, subtitle or author names made on the Issue screen, in Submissions or in the
+  details window is written into the working copy of the Word file too, so the Review screen and the printed
+  article page show it. A paragraph corrected on the Review screen ("Edit / split selected…", "Merge") updates
+  the Issue screen and the submission record. Author markers, ORCID iDs, e-mails and affiliations are kept.
+- The author's file as submitted is never changed; "Open original as submitted" on the Review screen opens it.
+- "Update article details from labels" asks before it replaces details corrected by hand.
+
+Smoother flow between screens
+- Every screen shows the latest saved values when it is opened, so screens no longer undo each other's changes
+  (Design and Layout could, before).
+- Leaving the Journal, Issue, Layout or Cover and print screen (or closing the program) with unsaved changes asks:
+  Save, Discard changes, or Stay here.
+- One place for each setting: page size and the body and headings fonts, cover design, spine (including an own
+  spine text), logo colour and outline, How to cite and the citation line on the Design screen; margins, sizes,
+  headers, language fonts and page parts on Layout; paper, binding, thickness, the sheet for the complete cover and
+  cover pictures on Cover and print; the journal logo file on the Journal screen. Changing the page size on Design
+  also sets type sizes and margins suited to it.
+- Cover and print shows the settings of the older (pre-0.10) cover only for journals that still use it.
+- The OFFPRINT band is chosen on the Offprints screen only.
+- Removed: "Defaults for new issues" on the Journal screen (new issues copy the previous issue), and the option to
+  apply a style set with its sample journal details.
+
+Fixes
+- Exports marked the articles Published every time the PROOF watermark was off; now only an export with the new
+  "Final export (published version)" tick does, after a question.
+- A new journal started with the pre-0.10 cover while the Design screen showed "Classic"; new journals now start
+  with the Classic cover, and the Design screen marks a style set only when one was really chosen.
+- For stapled issues the "Complete cover" tick and the cover sheet choice are switched off (stapled covers always
+  print back and front on one A4 or A3 sheet).
+- Malayalam labels table: removed the Abstract, Keywords and Pages lines (they had no effect); added Author Index
+  and the imprint headings Publisher, Contact, Peer review, Copyright and Licence.
+- Current cover designs always use the journal logo (an old per-issue copy could be out of date).
+
 ## 0.13.0
 
 First run

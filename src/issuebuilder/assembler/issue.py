@@ -155,7 +155,7 @@ def make_plan(journal_folder: JournalFolder, issue_folder: IssueFolder,
         if on.get("contents", True):
             extra["contents"] = fm.contents_page(journal, settings, layout, entries)
         if on.get("author_index"):
-            extra["author_index"] = fm.author_index_page(layout, _author_index(placements))
+            extra["author_index"] = fm.author_index_page(layout, _author_index(placements), label("author_index", journal, settings))
         if not extra:
             break
         rendered = fm.render(extra, work)

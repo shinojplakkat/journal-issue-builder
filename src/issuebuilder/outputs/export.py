@@ -202,7 +202,7 @@ def run_export(journal_folder: JournalFolder, issue_folder: IssueFolder,
             except Exception as error:
                 result.findings.append(Finding("warning", pdf_path.name,
                                                f"Could not inspect embedded fonts: {error}"))
-        if result.ok and not options.proof_watermark:
+        if result.ok and getattr(options, "final_export", False) and not options.proof_watermark:
             try:
                 from ..editorial_sync import mark_published
 

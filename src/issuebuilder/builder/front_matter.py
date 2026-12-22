@@ -143,11 +143,11 @@ def imprint_page(journal: JournalSettings, issue: IssueSettings, layout: LayoutS
     page.para(f"{journal.frequency} journal  •  {L.issue_line(journal, issue)}", size=small, align=LEFT, after=2)
     page.para(_issn_line(journal), size=small, align=LEFT, after=10)
     for heading, text in (
-        ("Publisher", "\n".join(x for x in (journal.publisher, journal.address) if x)),
-        ("Contact", "\n".join(x for x in (journal.website, journal.email) if x)),
-        ("Peer review", journal.peer_review),
-        ("Copyright", journal.copyright_text),
-        ("Licence", journal.licence),
+        (L.label("publisher", journal, issue), "\n".join(x for x in (journal.publisher, journal.address) if x)),
+        (L.label("contact", journal, issue), "\n".join(x for x in (journal.website, journal.email) if x)),
+        (L.label("peer_review", journal, issue), journal.peer_review),
+        (L.label("copyright", journal, issue), journal.copyright_text),
+        (L.label("licence", journal, issue), journal.licence),
     ):
         if not text:
             continue
@@ -252,9 +252,9 @@ def _plural(kind: str) -> str:
     return kind if kind.endswith("s") or kind == "Editorial" else kind + "s"
 
 
-def author_index_page(layout: LayoutSettings, names: list[tuple[str, str]]) -> Page:
+def author_index_page(layout: LayoutSettings, names: list[tuple[str, str]], heading: str = "Author Index") -> Page:
     page = Page(layout)
-    page.para("Author Index", size=layout.h1_pt + 1, bold=True, font=layout.heading_font, after=10)
+    page.para(heading, size=layout.h1_pt + 1, bold=True, font=layout.heading_font, after=10)
     tab_at = Mm(page.text_width)
     for name, pages in names:
         p = page.para(align=LEFT, after=1)

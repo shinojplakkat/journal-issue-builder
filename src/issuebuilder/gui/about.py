@@ -6,6 +6,8 @@ from .. import __version__
 
 
 RELEASES = [
+    ("0.13.1", "Corrections kept in step, smoother flow between screens, final export",
+     "Title and author corrections reach the Word working copy, the Review screen, the Issue screen and the submission record from wherever they are made; Open original as submitted; screens always show the latest values and ask before unsaved changes are lost; one place for each setting; Final export tick marks articles Published; new journals start with the Classic cover; complete cover options off for stapled issues; Malayalam labels table completed."),
     ("0.13.0", "First-run setup, logo colours and outline, six style sets, Malayalam labels, register in step",
      "Own user name and password at first start (no admin/admin), optional journal details; new lamp icon; logo without its white square, colour per place and contrast outline, logo on the back cover; back cover designs; six style sets with a complete-look preview; contents page styles; new issues keep the previous settings; paper GSM and type for the spine; complete cover on one sheet; journal and issue language with Malayalam headings typed by the journal; ISSN check and ISSN Portal button; every issue article in the submission register with details and status kept in step; real Layout preview; analyser and Submissions fixes."),
     ("0.12.0", "Users and roles, article first-page designs, six covers, spine settings, safer upgrades",

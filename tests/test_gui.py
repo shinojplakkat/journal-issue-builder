@@ -36,6 +36,9 @@ def test_window_and_screens(qapp, tmp_path, monkeypatch):
     monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: QMessageBox.StandardButton.Ok)
     monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: QMessageBox.StandardButton.Ok)
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    # The unsaved-changes question must never appear when nothing was changed; if it does, "Stay here" is
+    # taken (no button clicked) and the tab checks below fail instead of the test waiting for a click.
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: 0)
     QSettings("JournalIssueBuilder", "JournalIssueBuilder").setValue("journal_folder", str(tmp_path / "J"))
 
     window = gui.MainWindow()
@@ -85,8 +88,14 @@ def test_window_and_screens(qapp, tmp_path, monkeypatch):
         assert not pixmap.isNull()
         pixmap.save(str(shots / f"tab_{index}.png"), "PNG")
 
+    from issuebuilder.gui.common import has_unsaved
+    for title in ("Journal", "Issue", "Layout", "Cover and print"):
+        assert not has_unsaved(window._screen(title)), f"{title} looks changed right after loading"
+
     journal_screen = window._screen("Journal")
+    journal_screen.load()
     journal_screen.fields["title"].setText("My Test Journal")
+    assert has_unsaved(journal_screen)
     journal_screen.fields["print_issn"].setText("1245-4521")          # wrong check digit
     assert journal_screen.warnings["print_issn"].text()
     journal_screen.fields["print_issn"].setText("03178471")
@@ -125,15 +134,13 @@ def test_window_and_screens(qapp, tmp_path, monkeypatch):
     assert journal.style_set == "heritage" and journal.title == "My Test Journal"
     assert issue.load().layout.page_size == "A4"
     design.load()
-    design.radios["contemporary"].setChecked(True)
-    design.keep_details.setChecked(False)
-    monkeypatch.setattr(design, "update_preview", lambda: None)
-    design.apply()
+    design.radios["contemporary"].click()
     journal = window.state.journal.load_journal()
     assert journal.design_template == "contemporary" and journal.reference_style == "apa7"
-    assert journal.title == "Contemporary Arts and Culture Review"
+    assert journal.title == "My Test Journal", "a style never changes the journal's details"
     assert issue.load().layout.page_size == "170x240"
     assert issue.load().cover.front_image.startswith("cover_")
+    assert not hasattr(design, "keep_details"), "the sample-details option was removed"
     design.load()
     design.columns.setCurrentIndex(design.columns.findData("2"))
     design.save()
@@ -154,7 +161,11 @@ def test_window_and_screens(qapp, tmp_path, monkeypatch):
     design.logo_outline.setChecked(False)
     design.logo_colour["spine"].setCurrentIndex(design.logo_colour["spine"].findData("#FFFFFF"))
     design.contents_style.setCurrentIndex(design.contents_style.findData("dash"))
+    design.citation_line.setChecked(False)
+    design.spine_own_text.setText("JCPA 1(1) 2027")
+    design.save(preview=False)
     design.timer.stop()
+    assert not issue.load().layout.citation_line and issue.load().cover.spine_text == "JCPA 1(1) 2027"
     layout = issue.load().layout
     assert (layout.first_page_design, layout.authors_placement, layout.cite_mla, layout.show_email) == \
         ("boxed", "left_column", True, False)
@@ -190,12 +201,30 @@ def test_window_and_screens(qapp, tmp_path, monkeypatch):
     layout_screen.map_script_font()
     assert issue.load().layout.script_fonts["Malayalam"] == "Manjari"
 
+    assert "chosen on the Design screen" in layout_screen.design_summary.text()
+    layout_screen.load()
+    layout_screen.margins["margin_top"].setValue(31)
+    assert has_unsaved(layout_screen)
+    layout_screen.save()
+    assert not has_unsaved(layout_screen) and issue.load().layout.page_size == "170x240"
+
     cover = window._screen("Cover and print")
     cover.load()
     cover.calculate()
     assert "Spine" in cover.result.text()
+    assert cover.legacy_group.isHidden(), "older-cover settings are hidden for the current designs"
+    from issuebuilder.settings.models import GLUE, STAPLE
+    cover.binding.setCurrentIndex(cover.binding.findData(STAPLE))
+    assert not cover.cover_sheet.isEnabled()
+    cover.binding.setCurrentIndex(cover.binding.findData(GLUE))
+    cover.cover_sheet.setCurrentIndex(cover.cover_sheet.findData("SRA3"))
+    cover.save()
+    assert issue.load().export.cover_sheet == "SRA3"
 
     export = window._screen("Export")
+    export.load()
+    assert export.options["complete_cover"].isEnabled()
+    assert not export.options["final_export"].isChecked()
     findings = export.run_checks()
     assert isinstance(findings, list)
 

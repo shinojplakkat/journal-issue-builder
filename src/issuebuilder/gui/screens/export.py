@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QGridLayout, QGroup
 from ...checks.validation import check_issue
 from ...outputs.export import run_export
 from ...tools.ghostscript import pdfa_support
-from ..common import AppState, Worker, ask, combo, error, int_spin, open_file, open_folder, set_combo
+from ..common import AppState, Worker, ask, error, info, int_spin, open_file, open_folder
 
 
 class ExportScreen(QWidget):
@@ -39,6 +39,9 @@ class ExportScreen(QWidget):
             ("complete_cover", "Complete cover (front, spine, back on one sheet)",
              "Glue binding: the whole cover on one sheet with trim and fold marks. Off: separate pages."),
             ("proof_watermark", "PROOF watermark", "For author proofs; switch off for final export."),
+            ("final_export", "Final export (published version)",
+             "Marks the issue's articles as Published, with today's date, in the submission register. "
+             "Leave off for trial and proof exports."),
             ("publishing_files", "Publishing and indexing files",
              "Zenodo upload sets (for DOIs), DOAJ XML, article list (CSV), RIS and BibTeX citations, JATS XML."),
         ]
@@ -58,12 +61,6 @@ class ExportScreen(QWidget):
         limits.addWidget(QLabel("Minimum print image resolution (dpi)"))
         limits.addWidget(self.image_dpi)
         limits.addSpacing(16)
-        from ...cover.wrap import COVER_SHEET_CHOICES
-
-        self.cover_sheet = combo(list(COVER_SHEET_CHOICES.items()))
-        limits.addWidget(QLabel("Cover sheet"))
-        limits.addWidget(self.cover_sheet)
-        self.cover_sheet.currentIndexChanged.connect(self.save_options)
         limits.addStretch()
         out_layout.addLayout(limits, 3, 0, 1, 4)
         self.abstract_limit.valueChanged.connect(self.save_options)
@@ -138,6 +135,12 @@ class ExportScreen(QWidget):
         layout.addWidget(self.step)
         state.issue_changed.connect(self.load)
 
+    def showEvent(self, event) -> None:
+        """The binding (Cover and print) decides which choices apply, so read the settings again."""
+        super().showEvent(event)
+        if self.state.issue is not None and not (self.worker is not None and self.worker.isRunning()):
+            self.load()
+
     def load(self) -> None:
         self.setEnabled(self.state.issue is not None)
         if self.state.issue is None:
@@ -159,9 +162,14 @@ class ExportScreen(QWidget):
         self.image_dpi.blockSignals(True)
         self.abstract_limit.setValue(export.abstract_word_limit)
         self.image_dpi.setValue(export.min_image_dpi)
-        self.cover_sheet.blockSignals(True)
-        set_combo(self.cover_sheet, export.cover_sheet)
-        self.cover_sheet.blockSignals(False)
+        from ...settings.models import STAPLE
+
+        stapled = settings.printing.binding_mode == STAPLE
+        self.options["complete_cover"].setEnabled(not stapled)
+        self.options["complete_cover"].setToolTip(
+            "Stapled issues always print back and front together on one sheet (A4 for A5, A3 for A4)."
+            if stapled else "Glue binding: back, spine and front on one sheet with trim and fold marks "
+            "(sheet chosen on Cover and print). Off: separate pages.")
         self.abstract_limit.blockSignals(False)
         self.image_dpi.blockSignals(False)
         self.findings.setRowCount(0)
@@ -174,7 +182,6 @@ class ExportScreen(QWidget):
             setattr(s.export, key, box.isChecked())
         s.export.abstract_word_limit = self.abstract_limit.value()
         s.export.min_image_dpi = self.image_dpi.value()
-        s.export.cover_sheet = self.cover_sheet.currentData() or "auto"
         self.state.issue.save(s)
 
     def show_findings(self, findings) -> None:
@@ -204,6 +211,14 @@ class ExportScreen(QWidget):
         if self.state.issue is None or (self.worker is not None and self.worker.isRunning()):
             return
         self.save_options()
+        if self.options["final_export"].isChecked():
+            if self.options["proof_watermark"].isChecked():
+                info(self, "Final export", "Switch off the PROOF watermark for the final export.")
+                return
+            if not ask(self, "Final export",
+                       "This is the published version: the issue's articles will be marked Published, with "
+                       "today's date, in the submission register.\n\nContinue?"):
+                return
         findings = self.run_checks()
         force = False
         if any(f.level == "error" for f in findings):

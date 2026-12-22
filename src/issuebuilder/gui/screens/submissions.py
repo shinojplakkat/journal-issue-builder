@@ -817,6 +817,9 @@ class SubmissionsScreen(QWidget):
             if sub.decision == "Accepted" and sub.decision_date:
                 article.dates["accepted"] = sub.decision_date
             submission_to_article(sub, article)     # the typed title, authors, e-mail and type
+            from ...article_sync import details_to_blocks
+
+            details_to_blocks(article)              # ... also in the working copy of the Word file
             issue.save_article(article)
             link(sub, issue, issue.load().label, article.id)
             self.save_register()

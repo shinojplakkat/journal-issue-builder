@@ -301,6 +301,7 @@ class ExportSettings(Record):
     complete_cover: bool = True        # front, spine and back on one sheet (any binding)
     cover_sheet: str = "auto"          # auto (A3, else SRA3), A3, SRA3, 13x19, exact
     proof_watermark: bool = False
+    final_export: bool = False         # the published version: marks the articles Published in the register
     publishing_files: bool = True     # Zenodo upload sets, DOAJ XML, CSV, RIS, BibTeX, JATS
     tagged_pdf: bool = True           # accessible (tagged) article PDFs from LibreOffice
     abstract_word_limit: int = 250

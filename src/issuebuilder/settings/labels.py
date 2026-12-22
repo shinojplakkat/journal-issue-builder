@@ -21,19 +21,22 @@ LABELS: dict[str, str] = {
     "notes_for_authors": "Notes for Authors",
     "volume": "Volume",
     "issue": "Issue",
-    "abstract": "Abstract",
-    "keywords": "Keywords",
+    "author_index": "Author Index",
+    "publisher": "Publisher",
+    "contact": "Contact",
+    "peer_review": "Peer review",
+    "copyright": "Copyright",
+    "licence": "Licence",
     "how_to_cite": "How to cite this article",
     "received": "Received",
     "accepted": "Accepted",
     "published": "Published",
-    "pages": "pp.",
     "january": "January", "february": "February", "march": "March", "april": "April", "may": "May",
     "june": "June", "july": "July", "august": "August", "september": "September", "october": "October",
     "november": "November", "december": "December",
 }
 HEADINGS = {"contents", "editorial_board", "in_this_issue", "about_journal", "aims_scope", "notes_for_authors",
-            "how_to_cite"}
+            "how_to_cite", "author_index"}
 LANGUAGES = {"en": "English", "ml": "Malayalam", "bilingual": "Bilingual (English and Malayalam)"}
 ISSUE_LANGUAGES = {"auto": "Automatic (from the articles)", "en": "All English", "ml": "All Malayalam",
                    "mixed": "Mixed (English and Malayalam)"}

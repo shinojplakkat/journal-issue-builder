@@ -212,3 +212,46 @@ def make_view_only(widget) -> None:
             continue          # icon-only tool buttons (scrolling, tabs)
         child.setEnabled(False)
     widget.setProperty("view_only", True)
+
+
+# ---------------------------------------------------------------------------- unsaved changes
+
+def form_state(widget: QWidget) -> list:
+    """The values of every entry box in a screen, to tell whether anything was changed since loading."""
+    from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QComboBox, QLineEdit, QListWidget,
+                                   QPlainTextEdit, QTableWidget, QTextEdit)
+
+    values: list = []
+    for child in widget.findChildren(QWidget):
+        if child.window() is not widget.window() or child.property("untracked"):
+            continue                      # dialogs that belong to the screen; viewers and calculators
+        if isinstance(child, QLineEdit):
+            if isinstance(child.parent(), (QAbstractSpinBox, QComboBox)):
+                continue
+            values.append(child.text())
+        elif isinstance(child, (QPlainTextEdit, QTextEdit)):
+            if child.isReadOnly():
+                continue
+            values.append(child.toPlainText())
+        elif isinstance(child, QComboBox):
+            values.append(child.currentText())
+        elif isinstance(child, QAbstractSpinBox):
+            values.append(child.text())
+        elif isinstance(child, QAbstractButton) and child.isCheckable():
+            values.append(child.isChecked())
+        elif isinstance(child, QTableWidget):
+            values.append([[child.item(r, c).text() if child.item(r, c) else ""
+                            for c in range(child.columnCount())] for r in range(child.rowCount())])
+        elif isinstance(child, QListWidget):
+            values.append([child.item(r).text() for r in range(child.count())])
+    return values
+
+
+def mark_clean(screen: QWidget) -> None:
+    """Remember the screen's values as saved (call at the end of load() and after saving)."""
+    screen._saved_state = form_state(screen)
+
+
+def has_unsaved(screen: QWidget) -> bool:
+    saved = getattr(screen, "_saved_state", None)
+    return saved is not None and form_state(screen) != saved

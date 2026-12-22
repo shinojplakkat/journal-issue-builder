@@ -345,9 +345,46 @@ class MainWindow(QMainWindow):
     def _book_changed(self, title: str) -> None:
         self.book_label.setText(title or "(no book selected)")
 
+    SAVE_METHODS = {"Journal": "save", "Issue": "save_issue", "Layout": "save", "Cover and print": "save"}
+
+    def confirm_leave(self, screen_index: int | None) -> bool:
+        """Before leaving a screen with unsaved changes: Save, Discard or stay. True = may leave."""
+        from .common import has_unsaved
+
+        if screen_index is None or not 0 <= screen_index < len(self.screens):
+            return True
+        title, screen = self.screens[screen_index]
+        method = self.SAVE_METHODS.get(title)
+        if method is None or not screen.isEnabled() or not has_unsaved(screen):
+            return True
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle("Unsaved changes")
+        box.setText(f"The {title} screen has changes that are not saved.")
+        save = box.addButton("Save", QMessageBox.ButtonRole.AcceptRole)
+        discard = box.addButton("Discard changes", QMessageBox.ButtonRole.DestructiveRole)
+        box.addButton("Stay here", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(save)
+        box.exec()
+        if box.clickedButton() is save:
+            getattr(screen, method)()
+            return not has_unsaved(screen)      # still unsaved: the save was stopped (a question was declined)
+        if box.clickedButton() is discard:
+            screen.load()
+            return True
+        return False
+
     def _tab_changed(self, index: int) -> None:
         if not 0 <= index < len(self.screens):
             return
+        previous = getattr(self, "_current_tab", None)
+        if previous is not None and previous != index and not self.confirm_leave(previous):
+            self.tabs.blockSignals(True)
+            self.tabs.setCurrentIndex(previous)
+            self.tabs.blockSignals(False)
+            self.navigation_buttons[previous].setChecked(True)
+            return
+        self._current_tab = index
         title = self.screens[index][0]
         on_books = title == "Books"
         self.issue_bar.setVisible(not on_books)
@@ -355,6 +392,9 @@ class MainWindow(QMainWindow):
         self.navigation_buttons[index].setChecked(True)
 
     def issue_chosen(self) -> None:
+        if not self.confirm_leave(getattr(self, "_current_tab", None)):
+            self.refresh_issue_list()
+            return
         path = self.issue_box.currentData()
         if path and self.state.journal and (self.state.issue is None or str(self.state.issue.path) != path):
             match = [i for i in self.state.journal.list_issues() if str(i.path) == path]
@@ -498,6 +538,10 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         from ..safety import BackupSettings
+
+        if not self.confirm_leave(getattr(self, "_current_tab", None)):
+            event.ignore()
+            return
 
         if not self._backed_up_on_close and self.state.journal is not None:
             self._backed_up_on_close = True

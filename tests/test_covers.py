@@ -24,6 +24,7 @@ def _configured_issue(tmp_path: Path):
     journal.website = "https://example.test/journal"
     journal.email = "editor@example.test"
     journal.print_issn = "1234-5678"
+    journal.cover_style = "legacy"          # these tests cover the older (pre-0.10) cover
     journal_folder.save_journal(journal)
     issue_folder = journal_folder.create_issue(3, 2, "June", 2026, "The Test Issue")
     return journal_folder, issue_folder, journal, issue_folder.load()

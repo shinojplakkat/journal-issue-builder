@@ -533,7 +533,8 @@ def cover_pages(journal_folder: JournalFolder, issue_folder: IssueFolder, journa
         return path if path is not None and path.is_file() else None
 
     if getattr(journal, "cover_style", "legacy") in STYLES:
-        logo = asset(issue.cover.logo_image) or journal_folder.logo_path(journal)
+        # The journal logo (Journal screen); an old per-issue copy could be out of date.
+        logo = journal_folder.logo_path(journal) or asset(issue.cover.logo_image)
         articles = issue_folder.load_articles(issue)
         front, back, notes = build_covers(journal.cover_style, journal, issue, articles, folder,
                                           asset(issue.cover.front_image), asset(issue.cover.back_image), logo)

@@ -230,3 +230,22 @@ See THIRD_PARTY_NOTICES.md for the components and their licences.
   `article_id`; `sync_issue()`, `article_saved()`, `submission_saved()`, `mark_published()` (called by
   `run_export` when the proof watermark is off). New status `In issue`.
 - `tests/test_v013.py` covers the above.
+
+## Corrections in step and screen flow (0.13.1)
+
+- `article_sync.py`: `details_to_blocks()` writes corrected title, subtitle and author names into the labelled
+  blocks (author names replaced in place, markers kept; extra names appended, removed ones cut out);
+  `blocks_to_details()` copies them back, keeping each author's ORCID, e-mail and affiliation by position;
+  `differ()`. Edited blocks reach only the working copy through `word_layout.apply_reviewed_blocks`; files in
+  `originals/` are never written. Called from the Issue and Review details windows, Review edit/split/merge,
+  Submissions "Add to current issue" and `editorial_sync.submission_saved()`.
+- `gui/common.form_state()`, `mark_clean()`, `has_unsaved()`: a screen's entry values are compared with those
+  after loading or saving; `MainWindow.confirm_leave()` asks Save / Discard / Stay on tab change, issue change
+  and close. Widgets with the `untracked` property (viewers, calculators) are ignored. Screens reload on show.
+- `ExportSettings.final_export`: `run_export` calls `mark_published()` only when it is set and the proof
+  watermark is off; `create_issue` resets it for the next issue.
+- `JournalFolder.create()` writes `cover_style="classic"`; journals without the key stay `legacy`.
+- `settings/labels.LABELS`: `author_index`, `publisher`, `contact`, `peer_review`, `copyright`, `licence` added;
+  `abstract`, `keywords`, `pages` removed.
+- `tests/test_v0131.py` covers the above; `tests/test_gui.py` checks that no screen looks changed right after
+  loading.

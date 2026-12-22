@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QDialogBut
 from ...importers.convert import SUPPORTED, import_files, reanalyse
 from ...settings.models import (ANY, ARTICLE_TYPES, LEFT, MODE_JOURNAL, MODE_ORIGINAL, MODE_PDF, MONTHS,
                                 RIGHT, Article, Author)
-from ..common import AppState, Worker, ask, combo, error, info, int_spin, note
+from ..common import AppState, Worker, ask, combo, error, info, int_spin, note, mark_clean
 
 MODE_LABELS = {MODE_JOURNAL: "Journal style", MODE_ORIGINAL: "Author's style", MODE_PDF: "PDF as sent"}
 STATUS_LABELS = {"needs_review": "Needs review", "reviewed": "Reviewed", "keep_original": "Keep original"}
@@ -640,6 +640,7 @@ class IssueScreen(QWidget):
         stale_note = " (pages outdated — use Recalculate pages or Export)" if self.articles and not s.pages_up_to_date else ""
         self.status.setText(f"{len(self.articles)} article(s), {page_note}.{stale_note}")
         self.problems.setText("Problems: " + " | ".join(problems) if problems else "")
+        mark_clean(self)
 
     def save_issue(self) -> None:
         issue = self.state.issue
@@ -728,6 +729,11 @@ class IssueScreen(QWidget):
             error(self, "Some files could not be imported",
                   "\n".join(f"{a.source_name}: {a.import_message}" for a in failed))
 
+    def _pages_changed(self) -> None:
+        settings = self.state.issue.load()
+        settings.pages_up_to_date = False
+        self.state.issue.save(settings)
+
     def edit_article(self) -> None:
         article = self.selected()
         if article is None:
@@ -735,6 +741,10 @@ class IssueScreen(QWidget):
         dialog = ArticleDialog(self, article, self.state.issue, self.state.journal)
         if dialog.exec():
             edited = dialog.apply()
+            from ...article_sync import details_to_blocks
+
+            if details_to_blocks(edited):           # the Word working copy and Review follow
+                self._pages_changed()
             self.state.issue.save_article(edited)
             try:
                 from ...editorial_sync import article_saved

@@ -6,14 +6,11 @@ what the PDF will look like.
 
 from __future__ import annotations
 
-import shutil
-import tempfile
-from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QPixmap
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QColorDialog, QDoubleSpinBox, QFormLayout, QFrame,
-                               QGridLayout, QGroupBox, QHBoxLayout, QLabel, QPushButton, QScrollArea,
+                               QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea,
                                QToolButton, QVBoxLayout, QWidget)
 
 from ...builder.word_layout import AUTHOR_PLACEMENTS, FIRST_PAGE_DESIGNS
@@ -24,8 +21,8 @@ from ...pdfops.stamp import LOGO_POSITIONS
 from ...preview import PAGES, build_preview
 from ...references import STYLES
 from ...settings.defaults import PAGE_SIZE_CHOICES
-from ...settings.templates import TEMPLATES, apply_template, sample_cover_art, sample_logo
-from ..common import AppState, Worker, ask, combo, error, note, set_combo
+from ...settings.templates import TEMPLATES, apply_template, sample_cover_art
+from ..common import AppState, Worker, combo, error, note, set_combo
 from .layout import font_box
 
 
@@ -141,16 +138,8 @@ class DesignScreen(QWidget):
             self.choice.addButton(tile)
             gallery.addWidget(tile, n // 2, n % 2)
         template_layout.addLayout(gallery)
-        self.keep_details = QCheckBox("Keep my journal details (change the look only)")
-        self.keep_details.setChecked(True)
-        self.apply_button = QPushButton("Apply with sample details")
-        self.apply_button.clicked.connect(self.apply)
-        self.apply_button.setVisible(False)
-        self.keep_details.toggled.connect(lambda on: self.apply_button.setVisible(not on))
-        template_layout.addWidget(self.keep_details)
-        template_layout.addWidget(note("Untick only to fill in a style's sample journal details, logo and cover "
-                                       "picture (for trying things out)."))
-        template_layout.addWidget(self.apply_button)
+        self.style_note = note("")
+        template_layout.addWidget(self.style_note)
 
         adjust_box = QGroupBox("Adjust")
         form = QFormLayout(adjust_box)
@@ -204,6 +193,8 @@ class DesignScreen(QWidget):
         first_form.addRow("How to cite", cite_row)
         first_form.addRow(note("Tick one or both; the citation, with the page numbers, is printed under the "
                                "abstract on each article's first page."))
+        self.citation_line = QCheckBox("Short line at the top: journal, volume, pages, DOI")
+        first_form.addRow("Citation line", self.citation_line)
 
         # ---------------------------------------------------------------- small page logo
         logo_box = QGroupBox("Small logo on the pages")
@@ -277,8 +268,12 @@ class DesignScreen(QWidget):
         spine_form.addRow("", self.spine_logo)
         spine_form.addRow("Spine colour", self.spine_background)
         spine_form.addRow("Text colour", self.spine_text_colour)
-        spine_form.addRow(note("Shown in 'Whole cover with spine'. A spine text typed for one issue (Cover and "
-                               "print) replaces these choices for that issue. Thin spines stay blank."))
+        self.spine_own_text = QLineEdit()
+        self.spine_own_text.setPlaceholderText("Empty: made from the choices above")
+        self.spine_own_text.editingFinished.connect(lambda: self.changed("spread"))
+        spine_form.addRow("Own spine text (this issue)", self.spine_own_text)
+        spine_form.addRow(note("Shown in 'Whole cover with spine'. An own spine text replaces the choices above "
+                               "for this issue only. Thin spines stay blank."))
 
         left_content = QWidget()
         left = QVBoxLayout(left_content)
@@ -346,7 +341,7 @@ class DesignScreen(QWidget):
             widget.currentIndexChanged.connect(lambda *_a, p=page: self.changed(p))
         for widget in (self.body_font, self.heading_font):
             widget.currentFontChanged.connect(lambda *_a: self.changed("article_first"))
-        for box in list(self.first_show.values()) + [self.cite_mla, self.cite_apa, self.logo_every,
+        for box in list(self.first_show.values()) + [self.cite_mla, self.cite_apa, self.citation_line, self.logo_every,
                                                      self.logo_first]:
             box.toggled.connect(lambda *_a: self.changed("article_first"))
         for box in list(self.cover_parts.values()) + [self.spine_volume, self.spine_year, self.spine_logo,
@@ -379,6 +374,14 @@ class DesignScreen(QWidget):
                 self.changed("spread" if button in (self.title_colour, self.spine_background,
                                                     self.spine_text_colour) else "")
 
+    def showEvent(self, event) -> None:
+        """Always show the latest saved values (another screen may have changed them)."""
+        super().showEvent(event)
+        from ..common import has_unsaved
+
+        if not has_unsaved(self):
+            self.load()
+
     def load(self, *_args) -> None:
         journal_folder, issue_folder = self.state.journal, self.state.issue
         self.setEnabled(journal_folder is not None)
@@ -386,9 +389,14 @@ class DesignScreen(QWidget):
             return
         self.loading = True
         journal = journal_folder.load_journal()
-        radio = self.radios.get(getattr(journal, "style_set", "") or journal.design_template) or \
-            self.radios["classic"]
-        radio.setChecked(True)
+        # The tile shows the style set really in use; none when the look was never chosen from a style set.
+        chosen = getattr(journal, "style_set", "") or ""
+        self.choice.setExclusive(False)
+        for key, tile in self.radios.items():
+            tile.setChecked(key == chosen)
+        self.choice.setExclusive(True)
+        self.style_note.setText("" if chosen in self.radios else
+                                "No style set chosen yet: click one to apply its complete look.")
         set_combo(self.back_design, getattr(journal, "back_design", "style") or "style")
         set_combo(self.back_logo, getattr(journal, "back_logo_position", "none") or "none")
         self.logo_outline.setChecked(bool(getattr(journal, "logo_outline", True)))
@@ -409,6 +417,7 @@ class DesignScreen(QWidget):
         self.spine_volume.setChecked(journal.spine_show_volume)
         self.spine_year.setChecked(journal.spine_show_year)
         self.spine_logo.setChecked(journal.spine_show_logo)
+        self.spine_own_text.setText(self.state.issue.load().cover.spine_text if self.state.issue else "")
         from ...settings.designs import palette
 
         self._set_colour(self.spine_background, journal.spine_background or palette(journal)[0])
@@ -428,6 +437,7 @@ class DesignScreen(QWidget):
             for key, box in self.first_show.items():
                 box.setChecked(bool(getattr(layout, key)))
             self.cite_mla.setChecked(layout.cite_mla)
+            self.citation_line.setChecked(layout.citation_line)
             self.cite_apa.setChecked(layout.cite_apa)
             self.logo_every.setChecked(layout.page_logo_every_page)
             self.logo_first.setChecked(layout.page_logo_first_page)
@@ -455,11 +465,8 @@ class DesignScreen(QWidget):
         self.changed("spread")
 
     def style_clicked(self, key: str) -> None:
-        """A style tile was clicked: with 'keep my details' the look is applied at once."""
-        if self.keep_details.isChecked():
-            self.apply()
-        else:
-            self.status.setText(f"'{TEMPLATES[key].name}' selected: press 'Apply with sample details'.")
+        """A style tile was clicked: its look is applied at once (the journal's details never change)."""
+        self.apply()
 
     def selected_template(self) -> str:
         for key, radio in self.radios.items():
@@ -472,20 +479,10 @@ class DesignScreen(QWidget):
         if journal_folder is None:
             return
         key = self.selected_template()
-        keep = self.keep_details.isChecked()
-        if not keep and not ask(self, "Replace journal details",
-                                f"Apply '{TEMPLATES[key].name}' and replace the journal details (title, ISSNs, "
-                                "publisher, editors, logo and texts) with its sample details?\n\n"
-                                "You can edit them afterwards on the Journal screen."):
-            return
         journal = journal_folder.load_journal()
         settings = issue_folder.load() if issue_folder is not None else None
-        apply_template(key, journal, settings, keep_details=keep)
-        if not keep:
-            logo = sample_logo(key, Path(tempfile.mkdtemp()) / "logo.png")
-            journal_folder.set_logo(journal, logo)
-            shutil.rmtree(logo.parent, ignore_errors=True)
-        if settings is not None and (not keep or not settings.cover.front_image):
+        apply_template(key, journal, settings, keep_details=True)
+        if settings is not None and not settings.cover.front_image:     # a sample picture until one is chosen
             art = sample_cover_art(key, issue_folder.assets / f"cover_{key}.jpg")
             settings.cover.front_image = art.name
         journal_folder.save_journal(journal)
@@ -526,8 +523,15 @@ class DesignScreen(QWidget):
             settings = issue_folder.load()
             layout = settings.layout
             if self.page_size.currentData() and layout.page_size != self.page_size.currentData():
+                from ...settings.models import LayoutSettings
+
                 layout.page_size = self.page_size.currentData()
                 layout.print_arrangement = "binding"   # a booklet choice was for the old size
+                fresh = LayoutSettings.for_page_size(layout.page_size)     # sizes and margins to suit the page
+                for key in ("body_pt", "line_pt", "title_pt", "subtitle_pt", "h1_pt", "h2_pt", "abstract_pt",
+                            "ref_pt", "footnote_pt", "header_pt", "number_pt", "margin_top", "margin_bottom",
+                            "margin_inside", "margin_outside"):
+                    setattr(layout, key, getattr(fresh, key))
             layout.columns = int(self.columns.currentData() or 1)
             layout.body_font = self.body_font.currentText().strip() or layout.body_font
             layout.heading_font = self.heading_font.currentText().strip() or layout.heading_font
@@ -537,11 +541,13 @@ class DesignScreen(QWidget):
             for key, box in self.first_show.items():
                 setattr(layout, key, box.isChecked())
             layout.cite_mla = self.cite_mla.isChecked()
+            layout.citation_line = self.citation_line.isChecked()
             layout.cite_apa = self.cite_apa.isChecked()
             layout.page_logo_every_page = self.logo_every.isChecked()
             layout.page_logo_first_page = self.logo_first.isChecked()
             layout.page_logo_position = self.logo_position.currentData() or "top_outside"
             layout.page_logo_size_mm = self.logo_size.value()
+            settings.cover.spine_text = self.spine_own_text.text().strip()
             settings.pages_up_to_date = False
             issue_folder.save(settings)
         self.state.data_changed.emit()

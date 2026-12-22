@@ -82,8 +82,13 @@ class ReviewScreen(QWidget):
         self.picker.currentIndexChanged.connect(self.pick)
         self.status = combo(list(STATUS_LABELS.items()))
         self.status.currentIndexChanged.connect(self.status_changed)
+        self.original_button = QPushButton("Open original as submitted")
+        self.original_button.setToolTip("The author's file exactly as received. Corrections are made only in the "
+                                        "working copy, never in this file.")
+        self.original_button.clicked.connect(self.open_original)
         self.details_button = QPushButton("Edit title and authors…")
-        self.details_button.setToolTip("Correct the contents-page details, including for PDF articles.")
+        self.details_button.setToolTip("Correct the title and authors; the paragraphs below, the Issue screen "
+                                       "and Submissions follow.")
         self.details_button.clicked.connect(self.edit_article_details)
         self.references_button = QPushButton("Check / format references…")
         self.references_button.setToolTip("Look up reference metadata online and apply approved MLA 9 entries")
@@ -94,6 +99,7 @@ class ReviewScreen(QWidget):
         top.addWidget(QLabel("Status"))
         top.addWidget(self.status)
         top.addWidget(self.details_button)
+        top.addWidget(self.original_button)
         top.addWidget(self.references_button)
 
         self.pdf_step1 = QPushButton("Step 1: OCR / extract and map layout")
@@ -256,11 +262,13 @@ class ReviewScreen(QWidget):
             self.article = None
             self.table.setRowCount(0)
             self.details_button.setEnabled(False)
+            self.original_button.setEnabled(False)
             self.references_button.setEnabled(False)
             self.pdf_workflow.setVisible(False)
             return
         self.article = self.state.issue.load_article(article_id)
         self.details_button.setEnabled(self.article is not None)
+        self.original_button.setEnabled(self.article is not None and bool(self.article.source_file))
         self.references_button.setEnabled(self.article is not None)
         self.loading = True
         set_combo(self.status, self.article.review_status)
@@ -357,8 +365,18 @@ class ReviewScreen(QWidget):
             return
         dialog = ArticleDialog(self, self.article, self.state.issue, self.state.journal)
         if dialog.exec():
-            self.state.issue.save_article(dialog.apply())
-            self.state.log("Edited article details", self.article.title[:80])
+            from ...article_sync import details_to_blocks
+            from ...editorial_sync import article_saved
+
+            edited = dialog.apply()
+            details_to_blocks(edited)                # the paragraphs below follow the corrected details
+            self.state.issue.save_article(edited)
+            self._pages_changed()
+            try:
+                article_saved(self.state.journal, self.state.issue, edited)
+            except Exception as problem:
+                self.state.message.emit(f"The submission record was not updated: {problem}")
+            self.state.log("Edited article details", edited.title[:80])
             self.state.data_changed.emit()
         elif dialog.restored:
             self.state.log("Restored an earlier version", self.article.title[:80])
@@ -465,6 +483,36 @@ class ReviewScreen(QWidget):
             "details": details,
         })
 
+    def _pages_changed(self) -> None:
+        settings = self.state.issue.load()
+        settings.pages_up_to_date = False
+        self.state.issue.save(settings)
+
+    def _front_text_changed(self, labels) -> None:
+        """Title, subtitle or author paragraphs were corrected: the details and the register follow."""
+        from ...article_sync import FRONT, blocks_to_details
+        from ...editorial_sync import article_saved
+
+        if self.article is None or not any(label in FRONT for label in labels):
+            return
+        if blocks_to_details(self.article):
+            self.save()
+            try:
+                article_saved(self.state.journal, self.state.issue, self.article)
+            except Exception as problem:
+                self.state.message.emit(f"The submission record was not updated: {problem}")
+            self.state.message.emit("Title and authors updated on the Issue screen and in Submissions too")
+            self.state.data_changed.emit()
+
+    def open_original(self) -> None:
+        if self.article is None or self.state.issue is None:
+            return
+        path = self.state.issue.path / self.article.source_file if self.article.source_file else None
+        if path is None or not path.is_file():
+            info(self, "Original file", "The original file of this article was not found in the issue folder.")
+            return
+        open_file(path)
+
     def merge_selected(self) -> None:
         if self.article is None or not (self.article.source_kind == "word" or self.article.extracted_file):
             return
@@ -484,6 +532,8 @@ class ReviewScreen(QWidget):
         self._record_correction("Merged blocks", f"{len(selected)} blocks into: {merged.text[:160]}")
         self.article.blocks[rows[0]:rows[-1] + 1] = [merged]
         self.save()
+        self._pages_changed()
+        self._front_text_changed([block.label for block in selected])
         self.fill_table()
         self.table.selectRow(rows[0])
         self.preview_timer.start()
@@ -577,6 +627,8 @@ class ReviewScreen(QWidget):
         self._record_correction(action, f"{block.text[:100]} → {label_summary[:180]}")
         self.article.blocks[row:row + 1] = replacements
         self.save()
+        self._pages_changed()
+        self._front_text_changed([block.label] + labels)
         self.fill_table()
         self.table.selectRow(row)
         self.preview_timer.start()
@@ -610,12 +662,23 @@ class ReviewScreen(QWidget):
     def apply_labels(self) -> None:
         if self.article is None or not (self.article.source_kind == "word" or self.article.extracted_file):
             return
+        if not ask(self, "Replace the article details?",
+                   "The title, subtitle, authors, abstract and keywords will be read again from the labelled "
+                   "paragraphs below. Details typed or corrected by hand (for example ORCID iDs, e-mails and "
+                   "affiliations) are replaced.\n\nContinue?"):
+            return
         fill_details(self.article, article_text_path(self.state.issue, self.article))
         self.save()
+        try:
+            from ...editorial_sync import article_saved
+
+            article_saved(self.state.journal, self.state.issue, self.article)
+        except Exception:
+            pass
         info(self, "Details updated",
              f"Title: {self.article.title}\nAuthors: {self.article.author_names or '(none)'}\n"
              f"Keywords: {', '.join(self.article.keywords) or '(none)'}\n\n"
-             "Check the details with 'Edit details' on the Issue screen.")
+             "Check them with 'Edit title and authors…' above.")
         self.state.data_changed.emit()
 
     # ------------------------------------------------------------------ preview

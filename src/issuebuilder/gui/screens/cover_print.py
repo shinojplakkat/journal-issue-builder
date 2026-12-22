@@ -9,7 +9,7 @@ from pathlib import Path
 from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QFileDialog, QFormLayout, QGridLayout, QGroupBox,
-                               QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QStackedWidget,
+                               QHBoxLayout, QLabel, QPushButton, QScrollArea, QStackedWidget,
                                QVBoxLayout, QWidget)
 
 from ...cover.spine import wrap_size
@@ -17,7 +17,7 @@ from ...cover.logo import TOP_LOGO_MAX_HEIGHT, TOP_LOGO_TOP_INSET
 from ...cover.wrap import physical
 from ...settings.models import GLUE, STAPLE, PrintSettings
 from ...settings.designs import cover_colors, palette
-from ..common import AppState, combo, info, int_spin, note, set_combo, spin
+from ..common import AppState, combo, info, int_spin, note, set_combo, spin, mark_clean
 
 PATTERN_LABELS = {
     "solid": "Solid color", "diagonal": "Diagonal stripes", "striped": "Horizontal stripes",
@@ -217,6 +217,16 @@ class ImagePicker(QWidget):
         row.addLayout(preview_col)
         row.addLayout(buttons, 1)
 
+    def set_legacy(self, legacy: bool) -> None:
+        """The pattern and colour choices belong to the older (pre-0.10) cover; current designs use a picture."""
+        self.legacy = legacy
+        self.source.setVisible(legacy)
+        if not legacy:
+            self.controls.setCurrentIndex(1)
+        else:
+            self.controls.setCurrentIndex(0 if self.source.currentData() == "generated" else 1)
+        self.show_image(self.image_path)
+
     def _source_changed(self, _):
         self.controls.setCurrentIndex(0 if self.source.currentData() == "generated" else 1)
         if self.source.currentData() == "generated" and self.image_path:
@@ -249,6 +259,10 @@ class ImagePicker(QWidget):
                                                              Qt.AspectRatioMode.KeepAspectRatio,
                                                              Qt.TransformationMode.SmoothTransformation))
             self.caption.setText("Image")
+        elif not getattr(self, "legacy", True):
+            self.preview.clear()
+            self.preview.setText("No picture: the cover design (Design screen) is used.")
+            self.caption.setText("")
         else:
             pattern = self.pattern.currentData()
             label = PATTERN_LABELS.get(pattern, "Solid color")
@@ -278,9 +292,6 @@ class CoverPrintScreen(QWidget):
         self.live_cover_preview.setFixedSize(260, 360)
         self.live_cover_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.live_cover_preview.setStyleSheet("border: 1px solid #94a3b8; background: #ffffff;")
-        self.spine_text = QLineEdit()
-        self.spine_text.setPlaceholderText("Automatic: as chosen on the Design screen (Spine)")
-        self.offprint_line = QCheckBox("Offprints: add an 'OFFPRINT' band with the author names on the cover")
         self.logo_position = combo([("top_left", "Top left"), ("top_right", "Top right"),
                                     ("middle", "Middle"), ("watermark", "Watermark")])
         self.journal_name_single_line = QCheckBox("Keep journal name on one line")
@@ -295,10 +306,8 @@ class CoverPrintScreen(QWidget):
         logo_row.addWidget(self.logo_button)
         logo_row.addWidget(self.remove_logo_button)
         logo_row.addWidget(self.logo_label, 1)
-        cover_layout.addWidget(note(
-            "Choose an image or create each cover in software with a solid colour or pattern. "
-            "Journal and issue details are printed over both generated and image covers."
-        ))
+        self.cover_intro = note("")
+        cover_layout.addWidget(self.cover_intro)
         pickers = QHBoxLayout()
         pickers.addWidget(self.front)
         pickers.addWidget(self.back)
@@ -309,14 +318,15 @@ class CoverPrintScreen(QWidget):
         cover_layout.addWidget(note("To see the finished cover exactly as it will print, use 'Update preview' "
                                     "on the Design screen."))
         cover_layout.addWidget(self.wrap_preview)
+        # Settings of the older (pre-0.10) cover only; hidden for the current cover designs.
+        self.legacy_group = QGroupBox("Older cover design (journals made before version 0.10)")
+        legacy_layout = QVBoxLayout(self.legacy_group)
         cover_form = QFormLayout()
-        cover_form.addRow("Spine text", self.spine_text)
         cover_form.addRow("Cover logo", logo_row)
         cover_form.addRow("Logo placement", self.logo_position)
         cover_form.addRow(self.journal_name_single_line)
         cover_form.addRow(self.issue_details_one_line)
-        cover_form.addRow(self.offprint_line)
-        cover_layout.addLayout(cover_form)
+        legacy_layout.addLayout(cover_form)
 
         detail_group = QGroupBox("Choose where each cover detail appears")
         detail_grid = QGridLayout(detail_group)
@@ -335,7 +345,8 @@ class CoverPrintScreen(QWidget):
             self.detail_positions[key] = choice
             detail_grid.addWidget(QLabel(label), row, column)
             detail_grid.addWidget(choice, row, column + 1)
-        cover_layout.addWidget(detail_group)
+        legacy_layout.addWidget(detail_group)
+        cover_layout.addWidget(self.legacy_group)
 
         printing = QGroupBox("Printing")
         form = QFormLayout(printing)
@@ -386,6 +397,14 @@ class CoverPrintScreen(QWidget):
         cover_row.addWidget(QLabel("GSM"))
         cover_row.addStretch()
         form.addRow("Cover card", cover_row)
+        from ...cover.wrap import COVER_SHEET_CHOICES
+
+        self.cover_sheet = combo(list(COVER_SHEET_CHOICES.items()))
+        self.cover_sheet.setToolTip("The sheet the complete cover (back, spine, front) is printed on. "
+                                    "Glue binding only: stapled covers use A4 for A5 issues, A3 for A4.")
+        form.addRow("Complete cover printed on", self.cover_sheet)
+        self.binding.currentIndexChanged.connect(
+            lambda _i: self.cover_sheet.setEnabled(self.binding.currentData() == GLUE))
         self.thickness.setReadOnly(True)
         self.thickness.setToolTip("Worked out from the paper's GSM and kind.")
         form.addRow("One sheet is about", self.thickness)
@@ -407,6 +426,7 @@ class CoverPrintScreen(QWidget):
         spine = QGroupBox("Spine calculator")
         spine_form = QFormLayout(spine)
         self.pages = int_spin(80, 4, 2000, click_only=True)
+        self.pages.setProperty("untracked", True)     # a calculator entry, not a setting
         self.pages.valueChanged.connect(self.calculate)
         self.result = QLabel()
         self.result.setWordWrap(True)
@@ -442,6 +462,14 @@ class CoverPrintScreen(QWidget):
         self.journal_name_single_line.toggled.connect(self.update_live_preview)
         self.issue_details_one_line.toggled.connect(self.update_live_preview)
 
+    def showEvent(self, event) -> None:
+        """Always show the latest saved values (another screen may have changed them)."""
+        super().showEvent(event)
+        from ..common import has_unsaved
+
+        if not has_unsaved(self):
+            self.load()
+
     def load(self) -> None:
         issue = self.state.issue
         self.setEnabled(issue is not None)
@@ -455,8 +483,15 @@ class CoverPrintScreen(QWidget):
                               s.cover.front_background, s.cover.front_pattern)
         self.back.set_design(issue.assets / s.cover.back_image if s.cover.back_image else None,
                              s.cover.back_background, s.cover.back_pattern)
-        self.spine_text.setText(s.cover.spine_text)
-        self.offprint_line.setChecked(s.cover.offprint_line)
+        legacy = (getattr(journal, "cover_style", "legacy") if journal else "legacy") == "legacy"
+        self.legacy_group.setVisible(legacy)
+        self.front.set_legacy(legacy)
+        self.back.set_legacy(legacy)
+        self.cover_intro.setText(
+            "Choose an image or create each cover in software with a solid colour or pattern. Journal and issue "
+            "details are printed over both." if legacy else
+            "Optional pictures for the front and back cover. The cover design, colours, logo and spine are set "
+            "on the Design screen, where the finished cover is shown exactly as it will print.")
         self.logo_label.setText(s.cover.logo_image or "No logo selected")
         set_combo(self.logo_position, s.cover.logo_position)
         self.journal_name_single_line.setChecked(s.cover.journal_name_single_line)
@@ -466,6 +501,8 @@ class CoverPrintScreen(QWidget):
         self.update_live_preview()
         p = s.printing
         set_combo(self.binding, p.binding_mode)
+        set_combo(self.cover_sheet, getattr(s.export, "cover_sheet", "auto") or "auto")
+        self.cover_sheet.setEnabled(p.binding_mode == GLUE)
         self.gutter_staple.setValue(p.gutter_staple_mm)
         self.gutter_glue.setValue(p.gutter_glue_mm)
         self.crop_marks.setChecked(p.crop_marks)
@@ -489,11 +526,10 @@ class CoverPrintScreen(QWidget):
         total = sum(a.page_count for a in issue.load_articles(s)) + 8
         self.pages.setValue(max(4, total + total % 2))
         self.calculate()
+        mark_clean(self)
 
     def collect(self):
         s = self.state.issue.load()
-        s.cover.spine_text = self.spine_text.text().strip()
-        s.cover.offprint_line = self.offprint_line.isChecked()
         s.cover.logo_position = self.logo_position.currentData()
         s.cover.journal_name_single_line = self.journal_name_single_line.isChecked()
         s.cover.issue_details_one_line = self.issue_details_one_line.isChecked()
@@ -504,6 +540,7 @@ class CoverPrintScreen(QWidget):
         s.cover.back_pattern = self.back.pattern.currentData()
         p = s.printing
         p.binding_mode = self.binding.currentData()
+        s.export.cover_sheet = self.cover_sheet.currentData() or "auto"
         p.gutter_staple_mm = self.gutter_staple.value()
         p.gutter_glue_mm = self.gutter_glue.value()
         p.crop_marks = self.crop_marks.isChecked()
@@ -553,6 +590,7 @@ class CoverPrintScreen(QWidget):
         self.state.data_changed.emit()
         self.state.message.emit("Cover and print settings saved")
         info(self, "Saved", "Cover and print settings saved.")
+        mark_clean(self)
 
     @staticmethod
     def _number(box, fallback: float) -> float:

@@ -85,7 +85,8 @@ class JournalFolder:
         folder.assets.mkdir(exist_ok=True)
         folder.issues_dir.mkdir(exist_ok=True)
         if not folder.exists():
-            folder.save_journal(JournalSettings())
+            # A new journal starts with a current cover design (journals made before 0.10 keep "legacy").
+            folder.save_journal(JournalSettings(cover_style="classic"))
         return folder
 
     def load_journal(self) -> JournalSettings:
@@ -154,6 +155,7 @@ def _carry_over(previous: "IssueFolder", settings: IssueSettings, issue: "IssueF
     settings.printing = copy.deepcopy(old.printing)
     settings.printing.measured_stack_mm = 0     # a measured stack belongs to the old issue's pages
     settings.export = copy.deepcopy(old.export)
+    settings.export.final_export = False     # each issue's final export is chosen afresh
     settings.cover = copy.deepcopy(old.cover)
     settings.cover.spine_text = ""          # the spine text names the old issue
     settings.language = old.language

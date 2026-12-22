@@ -12,9 +12,8 @@ from PySide6.QtWidgets import (QFileDialog, QFormLayout, QHBoxLayout, QHeaderVie
 
 from ...settings import issn as issn_check
 from ...settings import labels as label_words
-from ...settings.defaults import PAGE_SIZE_CHOICES
-from ...settings.models import GLUE, STAPLE, BoardMember, JournalSettings
-from ..common import AppState, ask, combo, heading, info, note, set_combo
+from ...settings.models import BoardMember, JournalSettings
+from ..common import AppState, ask, combo, heading, info, note, set_combo, mark_clean
 
 
 class JournalScreen(QWidget):
@@ -116,11 +115,6 @@ class JournalScreen(QWidget):
             self.labels_table.setItem(row, 1, QTableWidgetItem(""))
         form.addRow(self.labels_table)
 
-        form.addRow(heading("Defaults for new issues"))
-        self.page_size = combo(PAGE_SIZE_CHOICES)
-        self.binding = combo([(STAPLE, "Staples (saddle stitch)"), (GLUE, "Glue binding (professional)")])
-        form.addRow("Page size", self.page_size)
-        form.addRow("Binding", self.binding)
 
         save = QPushButton("Save journal details")
         save.setDefault(True)
@@ -148,6 +142,14 @@ class JournalScreen(QWidget):
 
     # ------------------------------------------------------------------ load / save
 
+    def showEvent(self, event) -> None:
+        """Always show the latest saved values (another screen may have changed them)."""
+        super().showEvent(event)
+        from ..common import has_unsaved
+
+        if not has_unsaved(self):
+            self.load()
+
     def load(self) -> None:
         if self.state.journal is None:
             return
@@ -171,10 +173,9 @@ class JournalScreen(QWidget):
             self.labels_table.item(row, 1).setText(own.get(key, ""))
         for key in self.warnings:
             self._check(key)
-        set_combo(self.page_size, j.default_page_size)
-        set_combo(self.binding, j.default_binding)
         self.show_logo(j)
         self.folder_label.setText(f"Journal folder: {self.state.journal.root}")
+        mark_clean(self)
 
     def collect(self) -> JournalSettings:
         j = self.state.journal.load_journal()
@@ -205,8 +206,6 @@ class JournalScreen(QWidget):
             if text:
                 own[key] = text
         j.labels_ml = own
-        j.default_page_size = self.page_size.currentData()
-        j.default_binding = self.binding.currentData()
         return j
 
     def save(self) -> None:
@@ -225,6 +224,7 @@ class JournalScreen(QWidget):
         self.loaded_title = j.title
         self.state.data_changed.emit()
         info(self, "Saved", "Journal details saved.")
+        mark_clean(self)
 
     # ------------------------------------------------------------------ checks
 

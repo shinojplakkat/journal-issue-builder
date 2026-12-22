@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFontComboBox,
 from ...settings.defaults import PAGE_SIZE_CHOICES
 from ...settings.models import ANY, LEFT, RIGHT, LayoutSettings
 from ...settings.script_fonts import SUPPORTED_SCRIPTS, import_user_font
-from ..common import AppState, Worker, info, int_spin, note, set_combo, spin
+from ..common import AppState, Worker, info, int_spin, note, set_combo, spin, mark_clean
 
 SIZES = [("body_pt", "Body text"), ("line_pt", "Body line spacing"), ("title_pt", "Article title"),
          ("subtitle_pt", "Subtitle"), ("h1_pt", "Heading 1"), ("h2_pt", "Heading 2"),
@@ -116,23 +116,19 @@ class LayoutScreen(QWidget):
         self.font_profile.currentIndexChanged.connect(self.apply_font_profile)
         page = QGroupBox("Page setup")
         page_form = QFormLayout(page)
-        size_row = QHBoxLayout()
-        size_row.addWidget(self.page_size)
-        size_row.addStretch()
-        page_form.addRow("Page size", size_row)
+        # Page size and the Latin fonts are chosen on the Design screen (one place for the look).
+        self.design_summary = note("")
+        page_form.addRow("Page size and fonts", self.design_summary)
         page_form.addRow("Print arrangement", self.print_arrangement)
         page_form.addRow(note("Booklet choices place two pages side by side and use staple binding for print exports. "
-                              "Choose A5 pages for an A4 sheet, or A4 pages for an A3 sheet. "
+                              "Choose A5 pages for an A4 sheet, or A4 pages for an A3 sheet (page size on the Design screen). "
                               "‘Use binding choice’ follows the setting in Cover and print."))
 
         typography = QGroupBox("Issue-wide typography")
         typography_form = QFormLayout(typography)
-        typography_form.addRow(note("These settings are in Layout → Issue-wide fonts. They apply to all Word articles, "
-                                    "and to PDF articles after Step 2 in Review."))
-        typography_form.addRow("Font profile", self.font_profile)
-        typography_form.addRow("Body font (Latin text)", self.body_font)
+        typography_form.addRow(note("They apply to all Word articles, and to PDF articles after Step 2 in Review. "
+                                    "The body and headings fonts are chosen on the Design screen."))
         typography_form.addRow("Body text size", self.body_size)
-        typography_form.addRow("Headings font", self.heading_font)
         typography_form.addRow("Default Indian-script font", self.indic_font)
         typography_form.addRow(font_mapping)
         self.enforce_typography = QCheckBox("Apply issue fonts and sizes to all imported Word articles")
@@ -191,7 +187,6 @@ class LayoutScreen(QWidget):
         header_form.addRow("Left pages show", self.header_left)
         header_form.addRow("Right pages show", self.header_right)
         header_form.addRow(note("Article opening pages show the journal name only; the article title stays in the page body."))
-        header_form.addRow(self.citation)
         header_form.addRow("Page number position", self.number_position)
         header_form.addRow(self.roman)
         header_form.addRow("First article starts at page", self.first_arabic)
@@ -217,6 +212,7 @@ class LayoutScreen(QWidget):
         page_preview_group = QGroupBox("Live page preview")
         preview_layout = QVBoxLayout(page_preview_group)
         self.preview_element = combo([(key, label) for key, label in PREVIEW_CHOICES])
+        self.preview_element.setProperty("untracked", True)
         self.page_note = note("")
         self.page_preview = QLabel()
         self.page_preview.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
@@ -387,12 +383,19 @@ class LayoutScreen(QWidget):
         self.page_note.setText(" ".join(notes))
 
     def showEvent(self, event) -> None:
+        """Always show the latest saved values (the Design screen also changes the layout)."""
         super().showEvent(event)
+        from ..common import has_unsaved
+
         if self.state.issue is not None:
+            if not has_unsaved(self):
+                self.load()
             self.update_page_preview()     # quick when nothing changed (the preview is cached)
 
     def show_settings(self, l: LayoutSettings) -> None:
         set_combo(self.page_size, l.page_size)
+        self.design_summary.setText(f"{l.page_size} pages · body {l.body_font} · headings {l.heading_font} "
+                                    "— chosen on the Design screen")
         set_combo(self.print_arrangement, l.print_arrangement)
         self.body_font.setCurrentText(l.body_font)
         self.heading_font.setCurrentText(l.heading_font)
@@ -478,13 +481,11 @@ class LayoutScreen(QWidget):
         self.setEnabled(self.state.issue is not None)
         if self.state.issue is not None:
             self.show_settings(self.state.issue.load().layout)
+        mark_clean(self)
 
     def collect(self) -> LayoutSettings:
         l = self.state.issue.load().layout
-        l.page_size = self.page_size.currentData()
         l.print_arrangement = self.print_arrangement.currentData()
-        l.body_font = self.body_font.currentText().strip() or l.body_font
-        l.heading_font = self.heading_font.currentText().strip() or l.heading_font
         l.indic_font = self.indic_font.currentText().strip() or l.indic_font
         l.body_pt = self.body_size.value()
         l.paragraph_alignment = self.paragraph_alignment.currentData() or "justify"
@@ -497,7 +498,6 @@ class LayoutScreen(QWidget):
         l.header_on = self.header_on.isChecked()
         l.header_left = self.header_left.currentData()
         l.header_right = self.header_right.currentData()
-        l.citation_line = self.citation.isChecked()
         l.number_position = self.number_position.currentData()
         l.roman_front_matter = self.roman.isChecked()
         l.first_arabic_page = self.first_arabic.value()
@@ -510,12 +510,12 @@ class LayoutScreen(QWidget):
         if self.state.issue is None:
             return
         arrangement = self.print_arrangement.currentData()
-        page_size = self.page_size.currentData()
+        page_size = self.state.issue.load().layout.page_size
         if arrangement == "booklet_a4" and page_size != "A5":
-            info(self, "Booklet page size", "Choose A5 page size for a booklet printed two-up on A4 sheets.")
+            info(self, "Booklet page size", "A booklet printed two-up on A4 sheets needs A5 pages (page size on the Design screen).")
             return
         if arrangement == "booklet_a3" and page_size != "A4":
-            info(self, "Booklet page size", "Choose A4 page size for a booklet printed two-up on A3 sheets.")
+            info(self, "Booklet page size", "A booklet printed two-up on A3 sheets needs A4 pages (page size on the Design screen).")
             return
         s = self.state.issue.load()
         new = self.collect()
@@ -530,12 +530,13 @@ class LayoutScreen(QWidget):
         self._dirty = False
         self.dirty.setText("")
         info(self, "Saved", "Layout saved.")
+        mark_clean(self)
 
     def reset_profile(self) -> None:
         if self.state.issue is None:
             return
-        size = self.page_size.currentData()
         settings = self.state.issue.load()
+        size = settings.layout.page_size
         fresh = LayoutSettings.for_page_size(size)
         # Preserve fonts, headers and page rules; restore only typography and margins.
         settings.layout.page_size = size
@@ -551,7 +552,6 @@ class LayoutScreen(QWidget):
         self.header_on.setChecked(defaults.header_on)
         set_combo(self.header_left, defaults.header_left)
         set_combo(self.header_right, defaults.header_right)
-        self.citation.setChecked(defaults.citation_line)
         set_combo(self.number_position, defaults.number_position)
         self.roman.setChecked(defaults.roman_front_matter)
         self.first_arabic.setValue(defaults.first_arabic_page)

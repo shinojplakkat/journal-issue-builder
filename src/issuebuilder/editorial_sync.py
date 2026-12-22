@@ -182,6 +182,9 @@ def submission_saved(journal_folder: JournalFolder, sub: Submission) -> bool:
         if _linked(sub, issue_folder, settings.label) and sub.article_id in settings.article_order:
             article = issue_folder.load_article(sub.article_id)
             if submission_to_article(sub, article):
+                from .article_sync import details_to_blocks
+
+                details_to_blocks(article)          # the working copy of the Word file follows
                 issue_folder.save_article(article)
                 settings.pages_up_to_date = False
                 issue_folder.save(settings)

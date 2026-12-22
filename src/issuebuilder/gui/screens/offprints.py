@@ -67,6 +67,7 @@ class OffprintsScreen(QWidget):
         self.setEnabled(self.state.issue is not None)
         if self.state.issue is None:
             return
+        self.cover_line.setChecked(self.state.issue.load().cover.offprint_line)
         for a in self.state.issue.load_articles():
             if a.import_status != "ok":
                 continue
@@ -93,6 +94,10 @@ class OffprintsScreen(QWidget):
             info(self, "Offprints", "Choose electronic, print, or both.")
             return
         journal_folder, issue_folder = self.state.journal, self.state.issue
+        settings = issue_folder.load()
+        if settings.cover.offprint_line != self.cover_line.isChecked():
+            settings.cover.offprint_line = self.cover_line.isChecked()     # remembered for this issue
+            issue_folder.save(settings)
         options = dict(electronic=self.electronic.isChecked(), printed=self.printed.isChecked(),
                        renumber=self.renumber.isChecked(), cite=self.cite.isChecked(),
                        cover_line=self.cover_line.isChecked())
