@@ -6,6 +6,8 @@ from .. import __version__
 
 
 RELEASES = [
+    ("0.14.1", "Fixes from a production run",
+     "Title page stays on one page with a logo; own publisher in the copyright line; old export files moved to output/_old_files; short tables kept on one page; Design table and caption choices saved at once; Cover and print fits smaller windows; picture-resolution warning only below 90 % of the target."),
     ("0.14.0", "Malayalam, English and Sanskrit; captions and tables; faster cover; spine designs",
      "Devanagari font included and other scripts removed; Sanskrit diacritics; ISSN optional until received, past issues re-exported with current details; suggested Malayalam wording for labels and months; bi-monthly frequency; figure and table captions kept with their objects; one table style; LibreOffice started once per session and cover-only preview updates; six spine designs with own colour and a live spine sketch; real cover on Cover and print."),
     ("0.13.2", "Fixes from a complete walk-through",

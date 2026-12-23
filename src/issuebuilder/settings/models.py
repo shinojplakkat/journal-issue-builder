@@ -66,6 +66,19 @@ class BoardMember(Record):
     institution: str = ""
 
 
+SAMPLE_PUBLISHERS = ("Sample Publisher", "Sample University Press")
+
+
+def copyright_statement(journal) -> str:
+    """The copyright line with the journal's own publisher in place of the sample one."""
+    text = (getattr(journal, "copyright_text", "") or "").strip()
+    publisher = (getattr(journal, "publisher", "") or "").strip()
+    if publisher and publisher not in SAMPLE_PUBLISHERS:
+        for sample in SAMPLE_PUBLISHERS:
+            text = text.replace(sample, publisher)
+    return text
+
+
 def months_between_issues(frequency: str) -> int:
     """Months from one issue to the next for a frequency as typed ('Bi-monthly', 'Half yearly', ...)."""
     import re

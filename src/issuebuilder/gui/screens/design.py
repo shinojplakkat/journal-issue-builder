@@ -465,13 +465,14 @@ class DesignScreen(QWidget):
         live += [(w, "spread") for w in (self.cover_style, self.spine_title, self.back_design, self.back_logo,
                                          self.spine_style)]
         live += [(self.contents_style, "contents")]
-        live += [(w, "article_first") for w in (self.page_size, self.columns, self.reference_style)]
+        live += [(w, "article_first") for w in (self.page_size, self.columns, self.reference_style,
+                                                self.table_style)]
         for widget, page in live:
             widget.currentIndexChanged.connect(lambda *_a, p=page: self.changed(p))
         for widget in (self.body_font, self.heading_font):
             widget.currentFontChanged.connect(lambda *_a: self.changed("article_first"))
         for box in list(self.first_show.values()) + [self.cite_mla, self.cite_apa, self.citation_line, self.logo_every,
-                                                     self.logo_first]:
+                                                     self.logo_first, self.style_captions]:
             box.toggled.connect(lambda *_a: self.changed("article_first"))
         for box in list(self.cover_parts.values()) + [self.spine_volume, self.spine_year, self.spine_logo,
                                                       self.logo_outline]:

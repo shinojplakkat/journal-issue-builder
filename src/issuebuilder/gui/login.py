@@ -372,6 +372,9 @@ def apply_setup_details(journal_folder, details: dict[str, str], logo: str = "")
         journal_folder.set_logo(journal, Path(logo))
     if journal.print_issn.strip() or journal.e_issn.strip():
         journal.issn_known = True
+    from ..settings.models import copyright_statement
+
+    journal.copyright_text = copyright_statement(journal)
     journal_folder.save_journal(journal)
 
 

@@ -95,7 +95,7 @@ def _check_issue(s: IssueSettings, articles: list[Article], issue_folder: IssueF
             with Image.open(image_path) as image:
                 scale_mm_per_pixel = max(width_mm / image.width, height_mm / image.height)
                 dpi = 25.4 / scale_mm_per_pixel if scale_mm_per_pixel else 0
-            if dpi < s.export.min_image_dpi:
+            if dpi < s.export.min_image_dpi * 0.9:
                 out.append(Finding("warning", "Issue", f"The {side} cover image is about {dpi:.0f} dpi at "
                                                            f"{s.layout.page_size} size; print quality target "
                                                            f"is {s.export.min_image_dpi} dpi."))
@@ -157,7 +157,7 @@ def _check_article(a: Article, s: IssueSettings, issue_folder: IssueFolder | Non
         if pdf is not None and pdf.is_file():
             try:
                 for page_number, dpi in inspect.image_resolutions(pdf):
-                    if dpi < s.export.min_image_dpi:
+                    if dpi < s.export.min_image_dpi * 0.9:      # a few dpi short makes no visible difference
                         out.append(Finding("warning", where, f"Image on page {page_number} is about {dpi} dpi; "
                                                                f"print quality target is {s.export.min_image_dpi} dpi."))
             except Exception as exc:

@@ -8,6 +8,7 @@ import platform
 import traceback
 from dataclasses import dataclass, field
 from datetime import datetime
+import shutil
 from pathlib import Path
 from typing import Callable
 
@@ -46,6 +47,41 @@ def padded_for_binding(plan: Plan, mode: str) -> Plan:
     return printed
 
 
+OLD_FILES_DIR = "_old_files"
+
+
+def _set_aside_old_outputs(out: Path, options, name: str) -> int:
+    """Move the files an earlier export made, for the outputs about to be made again, into
+    output/_old_files (emptied first). Files left from other settings (for example a stapled print
+    file after changing to glue binding) would otherwise sit next to the new ones."""
+    patterns: list[str] = []
+    if options.electronic_issue:
+        patterns += [f"{name}_electronic_issue*.pdf"]
+    if options.electronic_articles:
+        patterns += ["articles/**/*.pdf"]
+    if options.publishing_files:
+        patterns += ["publishing/**/*"]
+    if options.print_interior:
+        patterns += [f"print/{name}_print_interior_*.pdf"]
+    if options.print_cover:
+        patterns += [f"print/{name}_cover_*.pdf", "print/spine.pdf"]
+    if options.print_interior or options.print_cover:
+        patterns += ["print/calibration_*.pdf"]
+    found = {path for pattern in patterns for path in out.glob(pattern) if path.is_file()}
+    if not found:
+        return 0
+    old = out / OLD_FILES_DIR
+    shutil.rmtree(old, ignore_errors=True)
+    for path in sorted(found):
+        target = old / path.relative_to(out)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            shutil.move(str(path), str(target))
+        except OSError:
+            pass                                   # a file open in a viewer stays; it is overwritten below
+    return len(found)
+
+
 def run_export(journal_folder: JournalFolder, issue_folder: IssueFolder,
                progress: Callable[[str], None] | None = None, *, force: bool = False,
                offprints: bool = False, offprint_print: bool = False) -> ExportResult:
@@ -77,6 +113,9 @@ def run_export(journal_folder: JournalFolder, issue_folder: IssueFolder,
         # Recheck now that every article PDF exists, so raster images in Word
         # submissions are included in the print-resolution report.
         result.findings = check_issue(journal_folder, issue_folder)
+        moved = _set_aside_old_outputs(out, options, name)
+        if moved:
+            result.notes.append(f"{moved} file(s) from the previous export were moved to output/{OLD_FILES_DIR}.")
         say("Making covers")
         covers = wrap.cover_pages(journal_folder, issue_folder, journal, issue)
         result.notes += covers.notes

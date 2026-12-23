@@ -283,3 +283,11 @@ See THIRD_PARTY_NOTICES.md for the components and their licences.
 - Cover and print shows the cover picture from the Design preview cache (`work/_preview/cache`).
 - `gui/common.Worker.wait_all()` is called before the window closes.
 - `tests/test_v0140.py`.
+
+## 0.14.1 notes
+
+- `settings/models.copyright_statement()` puts `publisher` in place of the sample publisher name.
+- `builder/front_matter.title_page()` takes the logo's height out of the gap above the publisher.
+- `outputs/export._set_aside_old_outputs()` moves files of the outputs being remade to `output/_old_files`.
+- `builder/word_layout.style_tables()` keeps tables of up to 15 rows together (cantSplit + keepNext).
+- `tests/test_v0141.py`.

@@ -156,7 +156,7 @@ class ImagePicker(QWidget):
         self.image_path = None
         self.background = "#17324d"
         self.preview = QLabel("")
-        self.preview.setFixedSize(220, 300)
+        self.preview.setFixedSize(190, 260)
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview.setWordWrap(True)
         self.preview.setStyleSheet("border: 1px solid #aaa;")
@@ -165,7 +165,8 @@ class ImagePicker(QWidget):
         self.caption.setStyleSheet("color: #475569; font-weight: 600;")
         self.source = combo([("generated", "Create in software"), ("image", "Use an image")])
         self.source.currentIndexChanged.connect(self._source_changed)
-        choose = QPushButton(f"Choose {title} image…")
+        choose = QPushButton("Choose image…")
+        choose.setToolTip(f"Choose a picture for the {title}.")
         choose.clicked.connect(lambda: self.on_change(True))
         clear = QPushButton("Remove image")
         clear.clicked.connect(lambda: self.on_change(False))
@@ -182,6 +183,9 @@ class ImagePicker(QWidget):
                               ("art_nouveau", "Art Nouveau"), ("art_deco", "Art Deco"),
                               ("paisley", "Paisley / filigree")])
         self.pattern.currentIndexChanged.connect(lambda _: self.show_image(self.image_path))
+        for box in (self.pattern, self.source):          # long entries must not widen the screen
+            box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            box.setMinimumContentsLength(14)
         self.color_button = QPushButton("Choose…")
         self.color_button.clicked.connect(self.choose_color)
 
@@ -201,6 +205,7 @@ class ImagePicker(QWidget):
         self.controls = QStackedWidget()
         self.controls.addWidget(generated)
         self.controls.addWidget(image_controls)
+        self.controls.currentChanged.connect(self._fit_controls)
 
         preview_col = QVBoxLayout()
         preview_col.setContentsMargins(0, 0, 0, 0)
@@ -216,6 +221,17 @@ class ImagePicker(QWidget):
         row = QHBoxLayout(self)
         row.addLayout(preview_col)
         row.addLayout(buttons, 1)
+        self._fit_controls()
+
+    def _fit_controls(self, current: int = -1) -> None:
+        """Only the page in view counts for the width (hidden choices must not widen the screen)."""
+        from PySide6.QtWidgets import QSizePolicy
+
+        current = self.controls.currentIndex() if current < 0 else current
+        for index in range(self.controls.count()):
+            policy = QSizePolicy.Policy.Preferred if index == current else QSizePolicy.Policy.Ignored
+            self.controls.widget(index).setSizePolicy(policy, policy)
+        self.controls.adjustSize()
 
     def set_legacy(self, legacy: bool) -> None:
         """The pattern and colour choices belong to the older (pre-0.10) cover; current designs use a picture."""

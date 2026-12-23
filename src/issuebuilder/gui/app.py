@@ -422,9 +422,7 @@ class MainWindow(QMainWindow):
         # Suggest the next issue: the month after the last one by the journal's frequency.
         from datetime import date as _date
 
-        from ..settings.models import MONTHS
-
-        from ..settings.models import months_between_issues
+        from ..settings.models import MONTHS, months_between_issues
 
         step = months_between_issues(journal.load_journal().frequency)
         if last and last.month in MONTHS:

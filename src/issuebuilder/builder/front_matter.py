@@ -19,7 +19,7 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK, WD_TAB_ALIGNMENT, WD_TA
 from docx.shared import Mm, Pt, RGBColor
 
 from ..settings.defaults import PAPER_SIZES_MM
-from ..settings.models import Article, IssueSettings, JournalSettings, LayoutSettings
+from ..settings.models import Article, IssueSettings, JournalSettings, LayoutSettings, copyright_statement
 from ..settings.designs import palette
 from ..settings import labels as L
 from ..settings.script_fonts import script_font, scripts_in
@@ -124,8 +124,20 @@ def title_page(journal: JournalSettings, issue: IssueSettings, layout: LayoutSet
     page = Page(layout, journal)
     _, height = PAPER_SIZES_MM[layout.page_size]
     top = height * 0.12
+    spacer = height * 0.25
     if logo:
-        page.picture(logo, min(32, page.text_width / 3), before=top * 2.83 / 2)
+        width = min(32, page.text_width / 3)
+        try:
+            from PIL import Image
+
+            with Image.open(logo) as picture:
+                logo_height = width * picture.height / max(1, picture.width)
+        except Exception:
+            logo_height = width
+        page.picture(logo, width, before=top * 2.83 / 2)
+        # The logo takes the room of the top gap; take the rest from the gap above the publisher,
+        # so the title page always stays on one page.
+        spacer = max(8.0, spacer - (logo_height - top / 2))
         top = 0
     page.para(journal.title, size=layout.title_pt + 5, bold=True, before=top * 2.83, after=10,
               colour=page.primary)
@@ -136,7 +148,7 @@ def title_page(journal: JournalSettings, issue: IssueSettings, layout: LayoutSet
                   colour=page.accent)
     page.para(L.issue_line(journal, issue), size=layout.body_pt + 1, before=18, after=4)
     page.para(_issn_line(journal), size=layout.abstract_pt, after=4)
-    page.para(journal.publisher, size=layout.body_pt, bold=True, before=height * 0.25 * 2.83)
+    page.para(journal.publisher, size=layout.body_pt, bold=True, before=spacer * 2.83)
     if journal.address:
         page.para(journal.address, size=layout.abstract_pt)
     if journal.website:
@@ -155,7 +167,7 @@ def imprint_page(journal: JournalSettings, issue: IssueSettings, layout: LayoutS
         (L.label("publisher", journal, issue), "\n".join(x for x in (journal.publisher, journal.address) if x)),
         (L.label("contact", journal, issue), "\n".join(x for x in (journal.website, journal.email) if x)),
         (L.label("peer_review", journal, issue), journal.peer_review),
-        (L.label("copyright", journal, issue), journal.copyright_text),
+        (L.label("copyright", journal, issue), copyright_statement(journal)),
         (L.label("licence", journal, issue), journal.licence),
     ):
         if not text:

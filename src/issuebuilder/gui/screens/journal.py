@@ -161,6 +161,9 @@ class JournalScreen(QWidget):
             return
         j = self.state.journal.load_journal()
         self.loaded_title = j.title
+        from ...settings.models import copyright_statement
+
+        j.copyright_text = copyright_statement(j)       # never show the sample publisher's name
         for key, field in self.fields.items():
             field.setText(str(getattr(j, key)))
         for key, text in self.texts.items():

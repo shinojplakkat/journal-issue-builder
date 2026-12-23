@@ -21,7 +21,7 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 from ..settings.load_save import safe_name
-from ..settings.models import Article, IssueSettings, JournalSettings
+from ..settings.models import Article, IssueSettings, JournalSettings, copyright_statement
 
 MONTHS = {m: i for i, m in enumerate(
     ["January", "February", "March", "April", "May", "June", "July", "August", "September",
@@ -374,7 +374,7 @@ def jats(article: Article, journal: JournalSettings, issue: IssueSettings, targe
         for kind, value in history.items():
             ET.SubElement(hist, "date", {"date-type": kind, "iso-8601-date": value}).text = value
     perms = ET.SubElement(am, "permissions")
-    ET.SubElement(perms, "copyright-statement").text = journal.copyright_text
+    ET.SubElement(perms, "copyright-statement").text = copyright_statement(journal)
     ET.SubElement(perms, "copyright-year").text = str(issue.year)
     lic = ET.SubElement(perms, "license")
     ET.SubElement(lic, "license-p").text = journal.licence

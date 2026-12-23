@@ -1198,8 +1198,12 @@ def style_captions(document, layout: LayoutSettings) -> int:
                 _keep_next(before)                   # picture stays with the caption below it
         if target_after and after.tag == qn("w:tbl") or target_before and before.tag == qn("w:tbl"):
             table = after if target_after else before
-            if len(table.findall(qn("w:tr"))) <= 25:
+            rows = table.findall(qn("w:tr"))
+            if len(rows) <= 25:
                 _rows_together(table)
+            if len(rows) <= 15:
+                for row in rows[:-1]:
+                    _keep_next(row)                  # a short table is not split across pages
         # Smaller type, the label in bold in the heading colour.
         size = max(layout.abstract_pt, 7)
         label_end = len(p.text) - len(p.text.lstrip()) + len(label)
@@ -1274,6 +1278,10 @@ def style_tables(document, layout: LayoutSettings) -> int:
         if len(rows) < 2 or table_columns(table) < 2:
             continue                                  # one-row or one-column tables are layout, not data
         count += 1
+        if len(rows) <= 15:                           # short tables stay on one page
+            _rows_together(table)
+            for row in rows[:-1]:
+                _keep_next(row)
         tbl_pr = table.find(qn("w:tblPr"))
         if tbl_pr is None:
             tbl_pr = OxmlElement("w:tblPr")

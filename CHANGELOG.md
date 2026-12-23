@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.14.1
+
+Fixes from running 0.14.0 as a journal office would (new journal, English, Sanskrit and Malayalam articles
+with pictures and tables, a mixed and a Malayalam issue, final export, ISSN added later, re-export).
+
+- The title page no longer spills onto a second, almost empty page when the journal has a logo.
+- The copyright line names the journal's own publisher instead of "Sample Publisher".
+- An export moves the files of the previous export into output/_old_files, so files from earlier settings
+  (for example a stapled print file after changing to glue binding) no longer sit next to the new ones.
+- Tables of up to 15 rows are kept on one page.
+- The Tables and Captions choices on the Design screen are saved as soon as they are changed.
+- Cover and print fits a 1280-pixel-wide window without a sideways scroll bar.
+- Pictures a few dpi under the print target no longer raise a warning (warning below 90 % of the target).
+
 ## 0.14.0
 
 - Scripts: English, Malayalam and Sanskrit only. Sanskrit can be in Devanagari (Noto Serif Devanagari is now
