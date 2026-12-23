@@ -40,6 +40,7 @@ jobs:
         # AGPL, like this program. The Windows build keeps its resources inside
         # the DLL, so the console program and the DLL are enough.
         continue-on-error: true
+        timeout-minutes: 12
         shell: pwsh
         run: |
           choco install ghostscript -y --no-progress
