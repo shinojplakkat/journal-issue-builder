@@ -617,11 +617,18 @@ class CoverPrintScreen(QWidget):
                          measured_stack_mm=s.printing.measured_stack_mm or None)
         figures = journal_thickness(s, self.pages.value())
         text = (f"{figures['sheets']} sheets of about {figures['sheet_mm']:g} mm: the journal is about "
-                f"{figures['block_mm']:g} mm thick. Spine {wrap.spine_mm:g} mm (with the cover card and glue). "
-                f"Complete cover {wrap.width_mm:g} × {wrap.height_mm:g} mm (with {wrap.bleed_mm:g} mm bleed). ")
+                f"{figures['block_mm']:g} mm thick. ")
+        if s.printing.binding_mode != GLUE:
+            text += ("Stapled: the cover (back and front) is printed on one sheet twice the page size, "
+                     "folded with the pages; there is no spine.")
+            self.result.setText(text)
+            self._update_wrap_preview(wrap, s.printing.binding_mode)
+            return
+        text += (f"Spine {wrap.spine_mm:g} mm (with the cover card and glue). "
+                 f"Complete cover {wrap.width_mm:g} × {wrap.height_mm:g} mm (with {wrap.bleed_mm:g} mm bleed). ")
         sheet = cover_sheet(wrap, s)
         if sheet is None:
-            text += "It does not fit the sheet chosen on the Export screen: separate cover pages will be made."
+            text += "It does not fit the sheet chosen above: separate cover pages will be made."
         else:
             text += f"Printed on {sheet[0]}" + (f" ({sheet[1]:g} × {sheet[2]:g} mm)." if sheet[0] not in COVER_SHEETS
                                                   else ".")

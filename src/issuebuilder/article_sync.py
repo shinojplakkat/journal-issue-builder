@@ -31,6 +31,13 @@ def _clean(text: str) -> str:
     return " ".join((text or "").split())
 
 
+def name_key(name: str) -> str:
+    """A name without honorifics, dots and spacing, to tell a real change from a different way of writing."""
+    text = re.sub(r"^(dr|prof|mr|ms|mrs|smt|sri|shri)\.?\s+", "", _clean(name), flags=re.I)
+    text = re.sub(r"^(ഡോ|പ്രൊഫ|ശ്രീമതി|ശ്രീ)\.?\s*", "", text)
+    return re.sub(r"[\s.]", "", text).lower()
+
+
 def _blocks(article: Article, label: str) -> list[Block]:
     return [b for b in article.blocks if b.label == label]
 
@@ -62,9 +69,9 @@ def differ(article: Article) -> bool:
     if not has_text(article):
         return False
     title, subtitle, names = from_blocks(article)
-    mine = [_clean(a.name) for a in article.authors if a.name.strip()]
+    mine = [name_key(a.name) for a in article.authors if a.name.strip()]
     return (_full(title, subtitle) != _full(_clean(article.title), _clean(article.subtitle))) or \
-        (bool(names) and names != mine)
+        (bool(names) and [name_key(n) for n in names] != mine)
 
 
 def _set_text(article: Article, label: str, text: str) -> bool:
@@ -110,10 +117,10 @@ def details_to_blocks(article: Article) -> bool:
             changed |= _set_text(article, "title", _full(title, subtitle))
     wanted = [_clean(a.name) for a in article.authors if a.name.strip()]
     found = _names(article)
-    if wanted and [n for _b, n in found] != wanted and found:
+    if wanted and [name_key(n) for _b, n in found] != [name_key(w) for w in wanted] and found:
         for k, (block, old) in enumerate(found):
             if k < len(wanted):
-                if old != wanted[k] and old in block.text:
+                if name_key(old) != name_key(wanted[k]) and old in block.text:
                     block.text = block.text.replace(old, wanted[k], 1)
                     block.confirmed = changed = True
             elif old in block.text:

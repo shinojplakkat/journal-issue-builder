@@ -249,3 +249,11 @@ See THIRD_PARTY_NOTICES.md for the components and their licences.
   `abstract`, `keywords`, `pages` removed.
 - `tests/test_v0131.py` covers the above; `tests/test_gui.py` checks that no screen looks changed right after
   loading.
+
+## 0.13.2 notes
+
+- `IssueFolder.update_article(article_id, **fields)` changes only the given fields of the stored article; used by
+  background work (`builder.article.build_articles` page counts, `assembler.issue.make_plan` page numbers) so a
+  correction saved meanwhile is kept.
+- `article_sync.name_key()` compares author names without honorifics, dots and spacing.
+- `tests/test_v0132.py`.

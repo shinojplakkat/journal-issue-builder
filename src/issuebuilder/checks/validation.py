@@ -51,9 +51,12 @@ def _check_journal(j: JournalSettings) -> list[Finding]:
     out = []
     if not j.title.strip():
         out.append(Finding("error", "Journal", "The journal title is missing."))
+    if not j.print_issn.strip() and not j.e_issn.strip():
+        # Many journals have only one ISSN (print or online); none at all is worth a warning.
+        out.append(Finding("warning", "Journal", "No ISSN is given (print or online)."))
     for label, issn in (("Print ISSN", j.print_issn), ("Online ISSN", j.e_issn)):
         if not issn.strip():
-            out.append(Finding("error", "Journal", f"{label} is missing."))
+            continue
         elif not issn_valid(issn.strip()):
             out.append(Finding("warning", "Journal", f"{label} '{issn}' does not have a valid check digit."))
     if not j.licence.strip():
@@ -80,6 +83,12 @@ def _check_issue(s: IssueSettings, articles: list[Article], issue_folder: IssueF
         if not image_path.is_file():
             out.append(Finding("warning", "Issue", f"The selected {side} cover image '{name}' is missing; "
                                                        "a generated background will be used instead."))
+            continue
+        from ..settings.templates import TEMPLATES
+
+        if name in {f"cover_{key}.jpg" for key in TEMPLATES}:
+            out.append(Finding("warning", "Issue", f"The {side} cover shows the style's sample picture: choose "
+                                                       "your own picture on the Cover and print screen."))
             continue
         try:
             with Image.open(image_path) as image:

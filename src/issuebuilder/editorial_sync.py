@@ -136,6 +136,12 @@ def sync_issue(journal_folder: JournalFolder, issue_folder: IssueFolder) -> int:
             register.submissions.append(sub)
             article_to_submission(article, sub)
             link(sub, issue_folder, label, article.id)
+            original = issue_folder.path / article.source_file if article.source_file else None
+            if original is not None and original.is_file():
+                try:
+                    editorial.add_version(sub, original)     # the manuscript as received, kept with the record
+                except OSError:
+                    pass
             changed += 1
             continue
         if sub.issue_label != label or sub.issue_folder != issue_folder.path.name or \

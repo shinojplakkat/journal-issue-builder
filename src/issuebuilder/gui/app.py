@@ -236,7 +236,7 @@ class MainWindow(QMainWindow):
             action.triggered.connect(slot)
             file_menu.addAction(action)
         file_menu.addSeparator()
-        for text, slot, area in (("Back up now", self.backup_now, None),
+        for text, slot, area in (("Back up now", lambda: self.backup_now("manual"), None),
                                  ("Backup settings…", self.backup_settings, "backups"),
                                  ("Restore a backup…", self.restore_backup, "backups")):
             if area and self.permission(area) != "edit":
@@ -419,8 +419,19 @@ class MainWindow(QMainWindow):
             return
         issues = [i.load() for i in journal.list_issues()]
         last = issues[-1] if issues else None
-        dialog = NewIssueDialog(self, last.volume if last else 1, (last.number + 1) if last else 1,
-                                last.year if last else 2027)
+        # Suggest the next issue: the month after the last one by the journal's frequency.
+        from datetime import date as _date
+
+        from ..settings.models import MONTHS
+
+        step = {"annual": 12, "biannual": 6, "semiannual": 6, "half-yearly": 6, "triannual": 4, "quarterly": 3,
+                "bimonthly": 2, "monthly": 1}.get(journal.load_journal().frequency.strip().lower(), 6)
+        if last and last.month in MONTHS:
+            index = MONTHS.index(last.month) + step
+            year, month = last.year + index // 12, MONTHS[index % 12]
+        else:
+            year, month = (last.year if last else _date.today().year), (last.month if last else MONTHS[_date.today().month - 1])
+        dialog = NewIssueDialog(self, last.volume if last else 1, (last.number + 1) if last else 1, year, month)
         if dialog.exec():
             try:
                 issue = journal.create_issue(dialog.volume.value(), dialog.number.value(),

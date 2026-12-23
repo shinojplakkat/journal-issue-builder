@@ -177,7 +177,7 @@ def make_plan(journal_folder: JournalFolder, issue_folder: IssueFolder,
         if (a.start_page, a.end_page) != (placement.first_number, placement.last_number):
             moved = True
         a.start_page, a.end_page = placement.first_number, placement.last_number
-        issue_folder.save_article(a)
+        issue_folder.update_article(a.id, start_page=a.start_page, end_page=a.end_page)
     settings.pages_up_to_date = True
     issue_folder.save(settings)
     if citing and moved and _pass < 2:

@@ -211,7 +211,7 @@ def test_window_and_screens(qapp, tmp_path, monkeypatch):
     cover = window._screen("Cover and print")
     cover.load()
     cover.calculate()
-    assert "Spine" in cover.result.text()
+    assert "spine" in cover.result.text().lower()
     assert cover.legacy_group.isHidden(), "older-cover settings are hidden for the current designs"
     from issuebuilder.settings.models import GLUE, STAPLE
     cover.binding.setCurrentIndex(cover.binding.findData(STAPLE))

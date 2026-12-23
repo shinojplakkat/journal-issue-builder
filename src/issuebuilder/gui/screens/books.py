@@ -257,7 +257,7 @@ class BooksScreen(QWidget):
         self.chapter_table.horizontalHeader().setSectionResizeMode(1,QHeaderView.ResizeMode.Stretch)
         self.chapter_table.horizontalHeader().setSectionResizeMode(2,QHeaderView.ResizeMode.Stretch)
         self.chapter_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        buttons=QHBoxLayout(); add=QPushButton("Import chapter files…"); add.clicked.connect(self.add_chapters)
+        buttons=QHBoxLayout(); add=QPushButton("Import chapter files…"); add.clicked.connect(lambda: self.add_chapters())
         remove=QPushButton("Remove selected chapter"); remove.clicked.connect(self.remove_chapter)
         up=QPushButton("Move up"); up.clicked.connect(lambda:self.move_chapter(-1)); down=QPushButton("Move down"); down.clicked.connect(lambda:self.move_chapter(1))
         save=QPushButton("Save chapter order"); save.clicked.connect(self.save_chapters)

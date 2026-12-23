@@ -162,7 +162,7 @@ class DesignScreen(QWidget):
         self.contents_style = combo(list(CONTENTS_STYLES.items()))
         form.addRow("Contents page", self.contents_style)
         self.save_button = QPushButton("Save changes")
-        self.save_button.clicked.connect(self.save)
+        self.save_button.clicked.connect(lambda: self.save())
         self.save_button.setVisible(False)       # changes are saved as they are made
         form.addRow(note("Type sizes, margins and headers: Layout screen. Cover pictures and printing: "
                          "Cover and print screen."))
@@ -247,8 +247,11 @@ class DesignScreen(QWidget):
             box = QCheckBox(label.split(": ", 1)[1].split(" (")[0])
             box.setToolTip(label)
             self.cover_parts[key] = box
-            parts_grid.addWidget(box, n if key.startswith("front") else n - 7, 0 if key.startswith("front") else 1)
-        cover_form.addRow(QLabel("<b>Front</b>                                   <b>Back</b>"))
+            if key == "front_logo":
+                parts_grid.addWidget(QLabel("<b>Front cover</b>"), parts_grid.rowCount(), 0)
+            if key == "back_about":
+                parts_grid.addWidget(QLabel("<b>Back cover</b>"), parts_grid.rowCount(), 0)
+            parts_grid.addWidget(box, parts_grid.rowCount(), 0)
         cover_form.addRow(parts_grid)
 
         # ---------------------------------------------------------------- spine
@@ -281,10 +284,20 @@ class DesignScreen(QWidget):
         for box in (template_box, adjust_box, first_box, logo_box, look_box, cover_box, spine_box):
             left.addWidget(box)
         left.addStretch()
+        # Long choices (design descriptions) must not make the panel wider than it is shown:
+        # combo boxes shrink to the panel and show the full text when opened.
+        from PySide6.QtWidgets import QComboBox, QFormLayout as _Form
+
+        for box in left_content.findChildren(QComboBox):
+            box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            box.setMinimumContentsLength(16)
+            box.view().setMinimumWidth(box.view().sizeHintForColumn(0) + 24)
+        for form_layout in left_content.findChildren(_Form):
+            form_layout.setRowWrapPolicy(_Form.RowWrapPolicy.WrapLongRows)
         left_scroll = QScrollArea()
         left_scroll.setWidgetResizable(True)
         left_scroll.setWidget(left_content)
-        left_scroll.setFixedWidth(430)
+        left_scroll.setFixedWidth(450)
         left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
         # ---------------------------------------------------------------- right: real preview
@@ -293,7 +306,11 @@ class DesignScreen(QWidget):
         self.page_buttons: dict[str, QToolButton] = {}
         for key, label in PAGES:
             button = QToolButton()
-            button.setText(label.replace("Article: ", "Article, "))
+            short = {"look": "Whole look", "front_cover": "Front", "spread": "Cover + spine", "title_page": "Title page",
+                     "contents": "Contents", "article_first": "Article p. 1", "article_next": "Article p. 2",
+                     "back_cover": "Back"}
+            button.setText(short.get(key, label))
+            button.setToolTip(label)
             button.setCheckable(True)
             button.clicked.connect(lambda _=False, k=key: self.show_page(k))
             self.page_group.addButton(button)

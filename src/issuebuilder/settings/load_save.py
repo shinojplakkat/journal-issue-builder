@@ -224,6 +224,21 @@ class IssueFolder:
     def load_article(self, article_id: str) -> Article:
         return Article.from_dict(read_json(self.article_file(article_id)))
 
+    def update_article(self, article_id: str, **fields) -> None:
+        """Change only these fields in the article as it is stored now.
+
+        Used by work that runs in the background (page counts, page numbers), so that a correction the
+        person saved meanwhile is never overwritten by an older copy of the article."""
+        try:
+            stored = self.load_article(article_id)
+        except (OSError, ValueError):
+            return
+        if all(getattr(stored, k) == v for k, v in fields.items()):
+            return
+        for key, value in fields.items():
+            setattr(stored, key, value)
+        self.save_article(stored)
+
     def save_article(self, article: Article) -> None:
         path = self.article_file(article.id)
         data = article.to_dict()

@@ -21,13 +21,13 @@ STATUS_LABELS = {"needs_review": "Needs review", "reviewed": "Reviewed", "keep_o
 
 
 class NewIssueDialog(QDialog):
-    def __init__(self, parent, volume: int, number: int, year: int):
+    def __init__(self, parent, volume: int, number: int, year: int, month: str = "January"):
         super().__init__(parent)
         self.setWindowTitle("New issue")
         form = QFormLayout(self)
         self.volume = int_spin(volume, 1, 999)
         self.number = int_spin(number, 1, 99)
-        self.month = combo([(m, m) for m in MONTHS])
+        self.month = combo([(m, m) for m in MONTHS], month)
         self.year = int_spin(year, 1900, 2200)
         self.title = QLineEdit()
         self.title.setPlaceholderText("Optional, e.g. Special issue on …")
@@ -541,7 +541,16 @@ class IssueScreen(QWidget):
         for label, widget in (("Volume", self.volume), ("Issue", self.number), ("Month", self.month),
                               ("Year", self.year), ("Title", self.title), ("Language", self.language)):
             row.addWidget(QLabel(label))
-            row.addWidget(widget, 2 if widget is self.title else 0)
+            row.addWidget(widget, 3 if widget is self.title else 0)
+        self.title.setMinimumWidth(240)
+        self.title.setPlaceholderText("Special issue title (optional)")
+        from PySide6.QtWidgets import QComboBox
+
+        self.language.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.language.setMinimumContentsLength(12)
+        for spin in (self.volume, self.number):
+            spin.setMaximumWidth(70)
+        self.year.setMaximumWidth(90)
         save = QPushButton("Save")
         save.clicked.connect(self.save_issue)
         row.addWidget(save)
@@ -729,11 +738,6 @@ class IssueScreen(QWidget):
             error(self, "Some files could not be imported",
                   "\n".join(f"{a.source_name}: {a.import_message}" for a in failed))
 
-    def _pages_changed(self) -> None:
-        settings = self.state.issue.load()
-        settings.pages_up_to_date = False
-        self.state.issue.save(settings)
-
     def edit_article(self) -> None:
         article = self.selected()
         if article is None:
@@ -744,7 +748,7 @@ class IssueScreen(QWidget):
             from ...article_sync import details_to_blocks
 
             if details_to_blocks(edited):           # the Word working copy and Review follow
-                self._pages_changed()
+                self._mark_pages_outdated()
             self.state.issue.save_article(edited)
             try:
                 from ...editorial_sync import article_saved

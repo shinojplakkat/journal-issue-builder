@@ -15,6 +15,7 @@ LABELS: dict[str, str] = {
     "editorial_board": "Editorial Board",
     "editor_in_chief": "Editor-in-Chief",
     "editors": "Editors",
+    "members": "Members",
     "in_this_issue": "In this issue",
     "about_journal": "About the journal",
     "aims_scope": "Aims and Scope",

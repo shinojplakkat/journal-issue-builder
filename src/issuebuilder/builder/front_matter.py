@@ -80,6 +80,15 @@ class Page:
         set_run_font(r, face, size or self.layout.body_pt, self.layout.indic_font, complex_font)
         r.font.bold = bold
         r.font.italic = italic
+        if scripts and (bold or italic):
+            # Malayalam (complex script) text has its own bold and italic switches.
+            from docx.oxml import OxmlElement
+            from docx.oxml.ns import qn
+
+            rpr = r._element.get_or_add_rPr()
+            for flag, tag in ((bold, "w:bCs"), (italic, "w:iCs")):
+                if flag and rpr.find(qn(tag)) is None:
+                    rpr.append(OxmlElement(tag))
         if colour is not None:
             r.font.color.rgb = colour
         return r
@@ -179,7 +188,10 @@ def masthead_page(journal: JournalSettings, layout: LayoutSettings, issue: Issue
         for name in journal.editors:
             page.para(name, size=layout.body_pt)
     if journal.board:
-        page.para(L.label("editorial_board", journal, issue), size=layout.abstract_pt, bold=True, before=10, after=4)
+        # The page heading already says "Editorial Board": the list is headed "Members" (only when
+        # an Editor-in-Chief or editors come first; otherwise no second heading is needed).
+        if journal.editor_in_chief or journal.editors:
+            page.para(L.label("members", journal, issue), size=layout.abstract_pt, bold=True, before=10, after=4)
         for member in journal.board:
             p = page.para(align=CENTER, after=3)
             page.run(p, member.name, layout.body_pt)

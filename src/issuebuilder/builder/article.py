@@ -107,6 +107,6 @@ def build_articles(issue: IssueFolder, articles: list[Article], layout: LayoutSe
             from ..pdfops.inspect import page_count
 
             article.page_count = page_count(article_pdf_path(issue, article.id))
-            issue.save_article(article)
+            issue.update_article(article.id, page_count=article.page_count)
     shutil.rmtree(staging, ignore_errors=True)
     return problems

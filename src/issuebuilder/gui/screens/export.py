@@ -211,20 +211,24 @@ class ExportScreen(QWidget):
         if self.state.issue is None or (self.worker is not None and self.worker.isRunning()):
             return
         self.save_options()
-        if self.options["final_export"].isChecked():
-            if self.options["proof_watermark"].isChecked():
-                info(self, "Final export", "Switch off the PROOF watermark for the final export.")
-                return
-            if not ask(self, "Final export",
-                       "This is the published version: the issue's articles will be marked Published, with "
-                       "today's date, in the submission register.\n\nContinue?"):
-                return
+        final = self.options["final_export"].isChecked()
+        if final and self.options["proof_watermark"].isChecked():
+            info(self, "Final export", "Switch off the PROOF watermark for the final export.")
+            return
         findings = self.run_checks()
         force = False
         if any(f.level == "error" for f in findings):
+            if final:
+                info(self, "Final export", "The checks found errors (red rows). Correct them before the final "
+                                           "export, or untick 'Final export' to make a draft.")
+                return
             if not ask(self, "Errors found", "The checks found errors (red rows). Export anyway, for a draft?"):
                 return
             force = True
+        if final and not ask(self, "Final export",
+                             "This is the published version: the issue's articles will be marked Published, "
+                             "with today's date, in the submission register.\n\nContinue?"):
+            return
         journal, issue = self.state.journal, self.state.issue
         self.export_button.setEnabled(False)
         self.progress.setVisible(True)

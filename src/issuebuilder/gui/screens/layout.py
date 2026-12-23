@@ -93,7 +93,8 @@ class LayoutScreen(QWidget):
         self.heading_font = font_box("Liberation Sans")
         self.indic_font = font_box("Noto Serif Malayalam")
         self.body_size = spin(11, 5, 40, 0.5, 1, " pt", click_only=True)
-        self.script_choice = combo([(script, script) for script in SUPPORTED_SCRIPTS])
+        self.script_choice = combo([(script, script) for script in SUPPORTED_SCRIPTS],
+                                   "Malayalam" if "Malayalam" in SUPPORTED_SCRIPTS else "")
         self.script_font_choice = font_box("Noto Serif Malayalam")
         self.script_size_choice = spin(11, 5, 40, 0.5, 1, " pt", click_only=True)
         self.script_choice.currentIndexChanged.connect(self.show_script_font)
@@ -396,6 +397,12 @@ class LayoutScreen(QWidget):
         set_combo(self.page_size, l.page_size)
         self.design_summary.setText(f"{l.page_size} pages · body {l.body_font} · headings {l.heading_font} "
                                     "— chosen on the Design screen")
+        # Only the booklet that suits the page size can be chosen.
+        model = self.print_arrangement.model()
+        for row, (value, size) in enumerate((("binding", None), ("booklet_a4", "A5"), ("booklet_a3", "A4"))):
+            item = model.item(row)
+            if item is not None:
+                item.setEnabled(size is None or l.page_size == size)
         set_combo(self.print_arrangement, l.print_arrangement)
         self.body_font.setCurrentText(l.body_font)
         self.heading_font.setCurrentText(l.heading_font)

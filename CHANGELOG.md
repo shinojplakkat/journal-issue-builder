@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.13.2
+
+Fixes found by working through the whole program as a user (first run, English, Malayalam and mixed issues,
+Submissions, Review, Design, Layout, Cover and print, Export, Offprints, Books, Users, File menu)
+- A correction made on the Review screen could be undone a few seconds later by the article preview that was
+  still being made in the background; background work now changes only the page count or page numbers of the
+  article as it is stored at that moment.
+- Malayalam text in the headings of the generated pages (Contents, Editorial Board, Volume/Issue line) was not
+  bold.
+- Editorial board page: the heading "Editorial Board" no longer appears twice; the list under the
+  Editor-in-Chief is headed "Members" (a new line in the Malayalam labels table).
+- Malayalam author names: "ഡോ." and similar honorifics are left out like "Dr.", and the full stop after initials
+  (പി.വി.) is kept; a name written with or without an honorific is no longer taken as a correction (this caused
+  "പി.വി.." with two full stops).
+- "Address:" written before an address is left out of the affiliation.
+- Design screen: the style pictures and several settings were cut off at the right; long choices now fit the
+  panel. Shorter names on the preview buttons.
+- Issue screen: the issue title box was too narrow to read.
+- New issue: the suggested month and year follow the previous issue and the journal's frequency.
+- A journal with only a print ISSN (or only an online one) is no longer reported as an error.
+- The style's sample cover picture is named as such in the checks instead of a resolution warning.
+- File > Back up now made a backup named "…_False.zip"; it is named "…_manual.zip" again.
+- Books: "Import chapter files…" did nothing.
+- Final export: the checks run first, and a final export is not made while they show errors.
+- Cover and print: for stapled issues the calculation no longer speaks of a spine and a complete cover sheet.
+- Layout: only the booklet arrangement that suits the page size can be chosen.
+- Layout: the language-font setting starts on Malayalam instead of Arabic.
+- An article added directly on the Issue screen keeps its manuscript file with its submission record.
+
 ## 0.13.1
 
 Corrections kept in step

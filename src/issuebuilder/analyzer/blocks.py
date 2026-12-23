@@ -30,6 +30,7 @@ def split_names(text: str) -> list[tuple[str, str]]:
     def _normalise_name(name: str) -> str:
         # Strip common honorifics/titles. The app stores authors as plain names.
         name = re.sub(r"^(dr|prof|mr|ms|mrs)\.?\s+", "", name, flags=re.I)
+        name = re.sub(r"^(ഡോ|പ്രൊഫ|ശ്രീമതി|ശ്രീ)\.?\s*", "", name)      # Malayalam honorifics
         # Remove stray punctuation fragments such as "Dr. . Name".
         name = re.sub(r"\s*\.\s*\.\s*", ". ", name)
         name = re.sub(r"\s+\.\s+", " ", name)
@@ -59,10 +60,12 @@ def split_names(text: str) -> list[tuple[str, str]]:
     names = []
     for part in parts:
         markers = "".join(MARKER.findall(part))
-        name = MARKER.sub("", part).strip(" .\t")
+        raw = MARKER.sub("", part).strip(" \t")
+        name = raw.strip(" .\t")
         name = _normalise_name(name)
-        # Keep initials' full stops: put back a final '.' after a single letter.
-        if re.search(r"\b[A-Z]$", name):
+        # Keep initials' full stops: put back a final '.' after a single letter (A. K. Rao, P.V.)
+        # or a short Malayalam initial (പി.വി.).
+        if re.search(r"\b[A-Z]$", name) or (raw.endswith(".") and re.search(r"(^|[\s.])[^\sA-Za-z.]{1,2}$", name)):
             name += "."
         if name and not _looks_like_role_or_affiliation(name):
             names.append((name, markers))
@@ -101,7 +104,9 @@ def fill_details(article: Article, word_path: Path | None = None) -> None:
         author.email = mail
 
     # Affiliations: linked through markers ("1 Dept. of X") when present, else by order.
-    institutions = [b.text for b in texts("institution")]
+    # "Address:" and similar labels are the author's typing aids, not part of the affiliation.
+    institutions = [re.sub(r"(?i)\b(?:postal\s+)?(?:address|addr\.?)\s*:\s*|വിലാസം\s*:\s*", "", b.text)
+                    for b in texts("institution")]
     by_marker: dict[str, str] = {}
     unmarked: list[str] = []
     for text in institutions:
