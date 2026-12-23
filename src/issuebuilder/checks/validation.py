@@ -51,9 +51,10 @@ def _check_journal(j: JournalSettings) -> list[Finding]:
     out = []
     if not j.title.strip():
         out.append(Finding("error", "Journal", "The journal title is missing."))
-    if not j.print_issn.strip() and not j.e_issn.strip():
-        # Many journals have only one ISSN (print or online); none at all is worth a warning.
-        out.append(Finding("warning", "Journal", "No ISSN is given (print or online)."))
+    if not j.print_issn.strip() and not j.e_issn.strip() and getattr(j, "issn_known", False):
+        # Before the ISSN is received there is nothing to report (the ISSN line stays blank);
+        # once one has been entered, an issue without it is worth a warning.
+        out.append(Finding("warning", "Journal", "The journal's ISSN was entered before but is empty now."))
     for label, issn in (("Print ISSN", j.print_issn), ("Online ISSN", j.e_issn)):
         if not issn.strip():
             continue
@@ -194,7 +195,7 @@ def _check_article(a: Article, s: IssueSettings, issue_folder: IssueFolder | Non
                 out.append(Finding("warning", where, f"Text contains {script} characters but the mapped font "
                                                        f"'{mapped_font}' was not found. Re-import it in Layout."))
             continue
-        missing = [noto_family(script), noto_family(script, headings=True)]
+        missing = list(dict.fromkeys([noto_family(script), noto_family(script, headings=True)]))
         missing = [name for name in missing if not font_file_present(name)]
         if missing:
             out.append(Finding("warning", where, f"Text contains {script} characters but these fonts were not found: "

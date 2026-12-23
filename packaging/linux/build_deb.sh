@@ -10,7 +10,7 @@ PKG="$ROOT/packaging/build/deb/journal-issue-builder_${VERSION}_amd64"
 rm -rf "$PKG"
 mkdir -p "$PKG/DEBIAN" "$PKG/opt/journal-issue-builder" "$PKG/usr/bin" \
          "$PKG/usr/share/applications" "$PKG/usr/share/icons/hicolor/256x256/apps" \
-         "$PKG/usr/share/doc/journal-issue-builder" "$PKG/usr/share/fonts/opentype/manjari"
+         "$PKG/usr/share/doc/journal-issue-builder" "$PKG/usr/share/fonts/opentype/manjari" "$PKG/usr/share/fonts/truetype/noto-serif-devanagari"
 
 cp -a "$ROOT/dist/JournalIssueBuilder/." "$PKG/opt/journal-issue-builder/"
 ln -s /opt/journal-issue-builder/JournalIssueBuilder "$PKG/usr/bin/journal-issue-builder"
@@ -20,6 +20,9 @@ cp "$ROOT/THIRD_PARTY_NOTICES.md" "$PKG/usr/share/doc/journal-issue-builder/THIR
 cp "$ROOT/packaging/linux/fonts/manjari/"*.otf "$PKG/usr/share/fonts/opentype/manjari/"
 cp "$ROOT/packaging/linux/fonts/manjari/OFL.txt" \
    "$PKG/usr/share/doc/journal-issue-builder/Manjari-OFL.txt"
+cp "$ROOT/fonts/NotoSerifDevanagari-"*.ttf "$PKG/usr/share/fonts/truetype/noto-serif-devanagari/"
+cp "$ROOT/fonts/LICENSE-NotoSerifDevanagari-OFL.txt" \
+   "$PKG/usr/share/doc/journal-issue-builder/NotoSerifDevanagari-OFL.txt"
 
 cat > "$PKG/DEBIAN/postinst" <<'EOF'
 #!/bin/sh

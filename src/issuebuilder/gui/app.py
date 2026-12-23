@@ -424,8 +424,9 @@ class MainWindow(QMainWindow):
 
         from ..settings.models import MONTHS
 
-        step = {"annual": 12, "biannual": 6, "semiannual": 6, "half-yearly": 6, "triannual": 4, "quarterly": 3,
-                "bimonthly": 2, "monthly": 1}.get(journal.load_journal().frequency.strip().lower(), 6)
+        from ..settings.models import months_between_issues
+
+        step = months_between_issues(journal.load_journal().frequency)
         if last and last.month in MONTHS:
             index = MONTHS.index(last.month) + step
             year, month = last.year + index // 12, MONTHS[index % 12]
@@ -559,6 +560,9 @@ class MainWindow(QMainWindow):
             self.state.log("Signed out" if self.user is not None else "Closed the program")
             if BackupSettings.load().on_close:
                 self.backup_now("on-close", quiet=True)
+        from .common import Worker
+
+        Worker.wait_all()
         super().closeEvent(event)
 
     def system_check(self) -> None:
@@ -604,6 +608,9 @@ def main() -> int:
     window = MainWindow(accounts, user)
     window.show()
     window.start()
+    from .common import Worker
+
+    app.aboutToQuit.connect(Worker.wait_all)
     return app.exec()
 
 

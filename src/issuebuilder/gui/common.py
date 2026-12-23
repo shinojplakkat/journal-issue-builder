@@ -55,9 +55,24 @@ class Worker(QThread):
     finished_ok = Signal(object)
     failed = Signal(str)
 
+    _alive: set = set()
+
     def __init__(self, job: Callable[[Callable[[str], None]], object], parent=None):
         super().__init__(parent)
         self._job = job
+        Worker._alive.add(self)
+        self.finished.connect(lambda: Worker._alive.discard(self))
+
+    @classmethod
+    def wait_all(cls, milliseconds: int = 120000) -> None:
+        """Let running jobs finish before the window closes (a thread destroyed while running stops
+        the program with an error)."""
+        for worker in list(cls._alive):
+            try:
+                if worker.isRunning():
+                    worker.wait(milliseconds)
+            except RuntimeError:          # already deleted
+                pass
 
     def run(self) -> None:
         try:

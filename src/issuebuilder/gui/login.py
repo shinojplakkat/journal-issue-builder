@@ -370,6 +370,8 @@ def apply_setup_details(journal_folder, details: dict[str, str], logo: str = "")
             setattr(journal, key, value)
     if logo and Path(logo).is_file():
         journal_folder.set_logo(journal, Path(logo))
+    if journal.print_issn.strip() or journal.e_issn.strip():
+        journal.issn_known = True
     journal_folder.save_journal(journal)
 
 

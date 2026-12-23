@@ -12,6 +12,7 @@ Two modes:
 
 from __future__ import annotations
 
+import re
 from copy import copy, deepcopy
 from pathlib import Path
 
@@ -1096,6 +1097,252 @@ def landscape_wide_tables(document, layout: LayoutSettings) -> int:
     return count
 
 
+# --------------------------------------------------------------------------- captions and table style
+
+TABLE_STYLES = {
+    "shaded": "Shaded header row, thin lines",
+    "lines": "Rules above and below, no shading",
+    "grid": "Thin lines round every cell",
+    "keep": "As submitted",
+}
+CAPTION_WORDS = (r"Figure|Fig\.?|Table|Tab\.|Chart|Graph|Plate|Diagram|Map|Illustration|Image|Photo|Exhibit"
+                 r"|ചിത്രം|പട്ടിക|ചാർട്ട്|ഗ്രാഫ്|ഭൂപടം|രേഖാചിത്രം|പട്ടം"
+                 r"|चित्र|सारणी|तालिका|आरेख|मानचित्र|रेखाचित्र")
+CAPTION_RE = re.compile(rf"^\s*(?P<label>(?:{CAPTION_WORDS})\s*(?:No\.?\s*)?"
+                        r"[0-9०-९൦-൯]+(?:[.\-–][0-9०-९൦-൯]+)*[a-z]?|(?:" + CAPTION_WORDS + r")\s+[IVXLC]+\b)"
+                        r"(?P<sep>\s*[.:)\-–—|]\s*|\s+|$)", re.IGNORECASE)
+
+
+def caption_label(text: str) -> str:
+    """'Figure 2' when text is a figure/table caption ('' when not); body sentences such as
+    'Table 2 shows ...' are only captions when they sit next to a picture or table."""
+    match = CAPTION_RE.match(text or "")
+    if not match or len((text or "").split()) > 60:
+        return ""
+    return match.group("label").strip()
+
+
+def _is_object(element) -> bool:
+    if element is None:
+        return False
+    if element.tag == qn("w:tbl"):
+        return True
+    if element.tag == qn("w:p"):
+        pictures = any(True for _ in element.iter(qn("w:drawing"))) or any(True for _ in element.iter(qn("w:pict")))
+        equation = any(True for _ in element.iter("{http://schemas.openxmlformats.org/officeDocument/2006/math}oMath"))
+        return (pictures or equation) and not "".join(t.text or "" for t in element.iter(qn("w:t"))).strip()
+    return False
+
+
+def _sibling(element, step: int):
+    """The next (step=1) or previous (step=-1) paragraph or table, skipping bookmarks and the like."""
+    node = element.getnext() if step > 0 else element.getprevious()
+    while node is not None and node.tag not in (qn("w:p"), qn("w:tbl")):
+        node = node.getnext() if step > 0 else node.getprevious()
+    return node
+
+
+def _keep_next(element) -> None:
+    """Keep this paragraph (or every paragraph of this table) on the same page as what follows."""
+    paragraphs = [element] if element.tag == qn("w:p") else list(element.iter(qn("w:p")))
+    for p in paragraphs:
+        p_pr = p.get_or_add_pPr()
+        if p_pr.find(qn("w:keepNext")) is None:
+            p_pr.insert(0, OxmlElement("w:keepNext"))
+
+
+def _rows_together(table) -> None:
+    for row in table.findall(qn("w:tr")):
+        tr_pr = row.find(qn("w:trPr"))
+        if tr_pr is None:
+            tr_pr = OxmlElement("w:trPr")
+            row.insert(0, tr_pr)
+        if tr_pr.find(qn("w:cantSplit")) is None:
+            tr_pr.append(OxmlElement("w:cantSplit"))
+
+
+def style_captions(document, layout: LayoutSettings) -> int:
+    """Style captions of pictures and tables and keep each one on the same page as its object."""
+    count = 0
+    heading_rgb = _rgb(layout.heading_color)
+    for p in list(document.paragraphs):
+        text = p.text.strip()
+        label = caption_label(text)
+        if not label:
+            continue
+        before, after = _sibling(p._p, -1), _sibling(p._p, 1)
+        if _is_object(p._p) or _has_content_other_than_text(p):
+            before = after = None                     # picture and caption in one paragraph
+        is_table_word = bool(re.match(r"\s*(Table|Tab\.|പട്ടിക|सारणी|तालिका)", text, re.IGNORECASE))
+        target_after = _is_object(after) and (is_table_word or not _is_object(before))
+        target_before = _is_object(before) and not target_after
+        separated = bool(CAPTION_RE.match(text).group("sep").strip())
+        if not (target_after or target_before or (separated and len(text.split()) <= 25)):
+            continue
+        count += 1
+        fmt = p.paragraph_format
+        fmt.first_line_indent = None
+        fmt.left_indent = fmt.right_indent = None
+        fmt.line_spacing_rule = WD_LINE_SPACING.SINGLE
+        fmt.space_before = Pt(4 if target_before else 8)
+        fmt.space_after = Pt(8 if target_before else 4)
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        if target_after:
+            _keep_next(p._p)                         # caption above its table or picture
+        elif target_before:
+            if before.tag == qn("w:tbl"):
+                rows = before.findall(qn("w:tr"))
+                if rows:
+                    _keep_next(rows[-1])             # last table row stays with the caption below it
+            else:
+                _keep_next(before)                   # picture stays with the caption below it
+        if target_after and after.tag == qn("w:tbl") or target_before and before.tag == qn("w:tbl"):
+            table = after if target_after else before
+            if len(table.findall(qn("w:tr"))) <= 25:
+                _rows_together(table)
+        # Smaller type, the label in bold in the heading colour.
+        size = max(layout.abstract_pt, 7)
+        label_end = len(p.text) - len(p.text.lstrip()) + len(label)
+        done = 0
+        for run in list(p.runs):
+            length = len(run.text or "")
+            if done < label_end < done + length:
+                # Split the run so only "Figure 1" is bold.
+                cut = label_end - done
+                rest = deepcopy(run._r)
+                run._r.addnext(rest)
+                head_text, tail_text = run.text[:cut], run.text[cut:]
+                run.text = head_text
+                Run(rest, p).text = tail_text
+                length = cut
+            done += length
+        done = 0
+        for run in p.runs:
+            run.font.size = Pt(size)
+            run.font.italic = None
+            if done < label_end:
+                run.font.bold = run.font.cs_bold = True       # cs: Malayalam and Devanagari
+                run.font.color.rgb = heading_rgb
+            else:
+                run.font.bold = run.font.cs_bold = None
+            done += len(run.text or "")
+    return count
+
+
+def _put_before(parent, child, later_tags) -> None:
+    """Insert child before the first existing element named in later_tags (Word's element order)."""
+    for node in parent:
+        if node.tag in {qn(t) for t in later_tags}:
+            node.addprevious(child)
+            return
+    parent.append(child)
+
+
+def _bold(run_pr) -> None:
+    if run_pr.find(qn("w:b")) is None:
+        _put_before(run_pr, OxmlElement("w:b"), ("w:bCs", "w:i", "w:iCs", "w:caps", "w:smallCaps", "w:strike",
+                                                 "w:dstrike", "w:outline", "w:shadow", "w:emboss", "w:imprint",
+                                                 "w:noProof", "w:snapToGrid", "w:vanish", "w:webHidden",
+                                                 "w:color", "w:spacing", "w:w", "w:kern", "w:position", "w:sz",
+                                                 "w:szCs", "w:highlight", "w:u", "w:effect", "w:bdr", "w:shd",
+                                                 "w:fitText", "w:vertAlign", "w:rtl", "w:cs", "w:em", "w:lang",
+                                                 "w:eastAsianLayout", "w:specVanish", "w:oMath"))
+
+
+TC_AFTER_BORDERS = ("w:shd", "w:noWrap", "w:tcMar", "w:textDirection", "w:tcFitText", "w:vAlign", "w:hideMark")
+
+
+def _tint(colour: str, share: float) -> str:
+    value = (colour or "#17324D").lstrip("#")
+    try:
+        rgb = [int(value[i:i + 2], 16) for i in (0, 2, 4)]
+    except ValueError:
+        rgb = [0x17, 0x32, 0x4D]
+    return "".join(f"{round(c + (255 - c) * share):02X}" for c in rgb)
+
+
+def style_tables(document, layout: LayoutSettings) -> int:
+    """One table look for the whole issue: lines, a shaded header row repeated on each page."""
+    style = getattr(layout, "table_style", "shaded") or "shaded"
+    if style == "keep":
+        return 0
+    line = _tint(layout.heading_color, 0.35)
+    fill = _tint(layout.heading_color, 0.88)
+    count = 0
+    for table in list(document.element.body.iter(qn("w:tbl"))):
+        rows = table.findall(qn("w:tr"))
+        if len(rows) < 2 or table_columns(table) < 2:
+            continue                                  # one-row or one-column tables are layout, not data
+        count += 1
+        tbl_pr = table.find(qn("w:tblPr"))
+        if tbl_pr is None:
+            tbl_pr = OxmlElement("w:tblPr")
+            table.insert(0, tbl_pr)
+        for old in tbl_pr.findall(qn("w:tblBorders")):
+            tbl_pr.remove(old)
+        borders = OxmlElement("w:tblBorders")
+        sides = {"shaded": ("top", "left", "bottom", "right", "insideH", "insideV"),
+                 "grid": ("top", "left", "bottom", "right", "insideH", "insideV"),
+                 "lines": ("top", "bottom")}[style]
+        for side in ("top", "left", "bottom", "right", "insideH", "insideV"):
+            edge = OxmlElement(f"w:{side}")
+            if side in sides:
+                edge.set(qn("w:val"), "single")
+                edge.set(qn("w:sz"), "8" if style == "lines" else "4")
+                edge.set(qn("w:color"), line)
+            else:
+                edge.set(qn("w:val"), "nil")
+            edge.set(qn("w:space"), "0")
+            borders.append(edge)
+        _put_before(tbl_pr, borders, ("w:shd", "w:tblLayout", "w:tblCellMar", "w:tblLook", "w:tblCaption",
+                                      "w:tblDescription"))
+        for cell in table.iter(qn("w:tc")):
+            tc_pr = cell.find(qn("w:tcPr"))
+            if tc_pr is not None:
+                for old in tc_pr.findall(qn("w:tcBorders")):
+                    tc_pr.remove(old)
+                for old in tc_pr.findall(qn("w:shd")):
+                    tc_pr.remove(old)
+        header = rows[0]
+        tr_pr = header.find(qn("w:trPr"))
+        if tr_pr is None:
+            tr_pr = OxmlElement("w:trPr")
+            header.insert(0, tr_pr)
+        if tr_pr.find(qn("w:tblHeader")) is None:
+            tr_pr.append(OxmlElement("w:tblHeader"))     # repeated at the top of each page
+        for cell in header.findall(qn("w:tc")):
+            if style == "shaded":
+                tc_pr = cell.find(qn("w:tcPr"))
+                if tc_pr is None:
+                    tc_pr = OxmlElement("w:tcPr")
+                    cell.insert(0, tc_pr)
+                shd = OxmlElement("w:shd")
+                shd.set(qn("w:val"), "clear")
+                shd.set(qn("w:color"), "auto")
+                shd.set(qn("w:fill"), fill)
+                _put_before(tc_pr, shd, TC_AFTER_BORDERS[1:])
+            if style == "lines":
+                tc_pr = cell.find(qn("w:tcPr"))
+                if tc_pr is None:
+                    tc_pr = OxmlElement("w:tcPr")
+                    cell.insert(0, tc_pr)
+                cell_borders = OxmlElement("w:tcBorders")
+                bottom = OxmlElement("w:bottom")
+                for key, value in (("val", "single"), ("sz", "4"), ("color", line), ("space", "0")):
+                    bottom.set(qn(f"w:{key}"), value)
+                cell_borders.append(bottom)
+                _put_before(tc_pr, cell_borders, TC_AFTER_BORDERS)
+            for run in cell.iter(qn("w:r")):
+                run_pr = run.find(qn("w:rPr"))
+                if run_pr is None:
+                    run_pr = OxmlElement("w:rPr")
+                    run.insert(0, run_pr)
+                _bold(run_pr)
+                if run_pr.find(qn("w:bCs")) is None:
+                    run_pr.find(qn("w:b")).addnext(OxmlElement("w:bCs"))
+    return count
+
+
 def prepare_word(source: Path, target: Path, article: Article, layout: LayoutSettings) -> Path:
     """Write the laid-out Word copy that LibreOffice turns into the article PDF."""
     document = Document(str(source))
@@ -1111,8 +1358,12 @@ def prepare_word(source: Path, target: Path, article: Article, layout: LayoutSet
     setup_pages(document, layout)
     fit_images_and_tables(document, layout, source_scale)
     apply_reference_edits(document, article)
-    if article.mode == MODE_JOURNAL or layout.enforce_journal_typography:
+    journal_mode = article.mode == MODE_JOURNAL or layout.enforce_journal_typography
+    if journal_mode:
+        style_tables(document, layout)                     # before the first page adds its own tables
         restyle(document, apply_reviewed_blocks(document, article), layout)
+        if getattr(layout, "style_captions", True):
+            style_captions(document, layout)
     else:
         align_body_paragraphs(document, article, layout)
     apply_alt_texts(document, article.alt_texts)

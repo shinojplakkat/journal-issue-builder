@@ -647,12 +647,74 @@ def spine_text(journal: JournalSettings, issue: IssueSettings) -> str:
     return "   •   ".join(p for p in parts if p)
 
 
+SPINE_STYLE_NAMES = {
+    "match": "Same as the cover",
+    "classic": "Classic: colour bands at the head and foot",
+    "contemporary": "Contemporary: accent block at the head",
+    "research": "Research: accent line along the edge",
+    "minimal": "Minimal: white, dark text, nothing else",
+    "heritage": "Heritage: double rules at the head and foot",
+    "photo": "Full photograph: dark, accent foot",
+}
+
+
+def spine_style(journal: JournalSettings) -> str:
+    """The spine design to use: its own choice, or the one matching the cover."""
+    from .styles import STYLES
+
+    chosen = getattr(journal, "spine_style", "match") or "match"
+    if chosen in STYLES:
+        return chosen
+    cover = getattr(journal, "cover_style", "classic")
+    return cover if cover in STYLES else "classic"
+
+
+def spine_default_background(journal: JournalSettings) -> str:
+    from ..settings.designs import palette
+
+    primary, _accent, _pale = palette(journal)
+    return {"minimal": "#FFFFFF", "photo": "#1B1B1B"}.get(spine_style(journal), primary)
+
+
 def spine_colours(journal: JournalSettings) -> tuple[str, str]:
     from ..settings.designs import palette
 
-    background = (getattr(journal, "spine_background", "") or palette(journal)[0]).strip()
-    text = (getattr(journal, "spine_text_color", "") or "#FFFFFF").strip()
+    background = (getattr(journal, "spine_background", "") or spine_default_background(journal)).strip()
+    default_text = palette(journal)[0] if spine_style(journal) == "minimal" else "#FFFFFF"
+    text = (getattr(journal, "spine_text_color", "") or default_text).strip()
     return background, readable_text_colour(text, background)
+
+
+def spine_margins(journal: JournalSettings, length_mm: float) -> tuple[float, float]:
+    """Room (mm) kept free at the head and the foot of the spine for its decoration."""
+    style = spine_style(journal)
+    if style == "contemporary":
+        return min(18.0, length_mm * 0.09) + 3, 8.0
+    return 8.0, {"research": 14.0, "photo": 12.0}.get(style, 8.0)
+
+
+def spine_shapes(journal: JournalSettings, thickness_mm: float, length_mm: float) -> list[tuple[str, float, float,
+                                                                                               float, float]]:
+    """The spine's decoration as (colour, x, y-from-the-head, width, height) in mm, for the PDF and the
+    on-screen sketch alike."""
+    from ..settings.designs import palette
+
+    _primary, accent, _pale = palette(journal)
+    t, L = thickness_mm, length_mm
+    style = spine_style(journal)
+    if style == "classic":
+        return [(accent, 0, 6, t, 0.7), (accent, 0, L - 6.7, t, 0.7)]
+    if style == "contemporary":
+        return [(accent, 0, 0, t, min(18.0, L * 0.09))]
+    if style == "research":
+        edge = max(0.5, min(1.2, t * 0.12))
+        return [(accent, 0, 0, edge, L), (accent, 0, L - 12, t, 12)]
+    if style == "heritage":
+        return [(accent, 0, 5, t, 0.35), (accent, 0, 6.2, t, 0.35),
+                (accent, 0, L - 6.55, t, 0.35), (accent, 0, L - 5.35, t, 0.35)]
+    if style == "photo":
+        return [(accent, 0, L - 10, t, 10)]
+    return []
 
 
 def spine_pdf(journal: JournalSettings, issue: IssueSettings, length_mm: float, thickness_mm: float,
@@ -677,10 +739,11 @@ def spine_pdf(journal: JournalSettings, issue: IssueSettings, length_mm: float, 
         logo = for_place(journal, "spine", Path(logo), background) or logo
     if show_logo:
         logo_room = min(thickness_mm * 0.8, 12) + 4
+    head_mm, foot_mm = spine_margins(journal, length_mm)
     text_layer = None
     if text:
         size = min(10.0, thickness_mm * 2.83 * 0.55)
-        box_length = max(10.0, length_mm - 16 - logo_room)
+        box_length = max(10.0, length_mm - head_mm - foot_mm - logo_room)
         for attempt in range(4):
             box = TextBox("spine", 0, 0, box_length, thickness_mm,
                           [Line(text, size * (1 - 0.15 * attempt), bold=True, colour=colour, align="center",
@@ -710,10 +773,13 @@ def spine_pdf(journal: JournalSettings, issue: IssueSettings, length_mm: float, 
     c = canvas.Canvas(buffer, pagesize=(w, h))
     c.setFillColor(HexColor(background))
     c.rect(0, 0, w, h, stroke=0, fill=1)
+    for fill, x, y, sw, sh in spine_shapes(journal, thickness_mm, length_mm):
+        c.setFillColor(HexColor(fill))
+        c.rect(_mm(x), h - _mm(y + sh), _mm(sw), _mm(sh), stroke=0, fill=1)
     if show_logo:
         size = _mm(min(thickness_mm * 0.8, 12))
         try:
-            c.drawImage(ImageReader(str(logo)), (w - size) / 2, h - _mm(8) - size, size, size,
+            c.drawImage(ImageReader(str(logo)), (w - size) / 2, h - _mm(head_mm) - size, size, size,
                         mask="auto", preserveAspectRatio=True)
         except Exception:
             pass
@@ -728,7 +794,7 @@ def spine_pdf(journal: JournalSettings, issue: IssueSettings, length_mm: float, 
             name = page.add_resource(form, Name.XObject, prefix="Spine")
             # Turned a quarter clockwise: the line reads from the top down, as
             # on English-language books; it starts below the logo.
-            top = h - _mm(8 + logo_room)
+            top = h - _mm(head_mm + logo_room)
             content = (f"q 0 -1 1 0 0 {top:.3f} cm {name} Do Q").encode()
             page.contents_add(base.make_stream(content), prepend=False)
             base.save(target)

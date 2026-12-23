@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QLab
                                QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from ...settings.load_save import IssueFolder
-from ..common import AppState, info, note, open_file, open_folder
+from ..common import AppState, Worker, ask, info, note, open_file, open_folder
 
 
 class PastIssuesScreen(QWidget):
@@ -51,10 +51,19 @@ class PastIssuesScreen(QWidget):
         self.open_output_button.clicked.connect(self.open_output)
         self.open_pdf_button = QPushButton("Open electronic issue PDF")
         self.open_pdf_button.clicked.connect(self.open_pdf)
-        for button in (self.open_issue_button, self.open_output_button, self.open_pdf_button):
+        self.reexport_button = QPushButton("Re-export with current details…")
+        self.reexport_button.setToolTip("Make this issue's PDFs again with the journal details as they are now "
+                                        "(for example a newly received ISSN). The old PDFs are replaced; "
+                                        "the articles and page numbers stay the same.")
+        self.reexport_button.clicked.connect(self.reexport)
+        for button in (self.open_issue_button, self.open_output_button, self.open_pdf_button,
+                       self.reexport_button):
             buttons.addWidget(button)
         buttons.addStretch()
         root.addLayout(buttons)
+        self.status = note("")
+        root.addWidget(self.status)
+        self.worker: Worker | None = None
 
         state.journal_changed.connect(self.refresh)
         state.issue_changed.connect(self._select_current)
@@ -104,6 +113,7 @@ class PastIssuesScreen(QWidget):
         enabled = self._selected_folder() is not None
         self.open_issue_button.setEnabled(enabled)
         self.open_output_button.setEnabled(enabled)
+        self.reexport_button.setEnabled(enabled and not (self.worker is not None and self.worker.isRunning()))
         self.open_pdf_button.setEnabled(enabled and self._selected_folder() is not None and
                                         self._electronic_pdf(self._selected_folder()) is not None)
 
@@ -133,3 +143,42 @@ class PastIssuesScreen(QWidget):
             open_file(pdf)
         elif folder:
             info(self, "Issue PDF", "This issue has no exported electronic issue PDF yet. Open the issue and export it first.")
+
+    def reexport(self) -> None:
+        folder = self._selected_folder()
+        journal = self.state.journal
+        if folder is None or journal is None or (self.worker is not None and self.worker.isRunning()):
+            return
+        settings = folder.load()
+        j = journal.load_journal()
+        from ...settings.issn import issn_line
+
+        line = issn_line(j) or "no ISSN yet"
+        if not ask(self, "Re-export issue",
+                   f"{settings.label} will be exported again with the journal details as they are now "
+                   f"({line}).\n\nIts old PDFs are replaced. Continue?"):
+            return
+        from ...outputs.export import run_export
+
+        self.status.setText(f"Exporting {settings.label} again…")
+        self.reexport_button.setEnabled(False)
+        self.state.log("Re-export", settings.label)
+        self.worker = Worker(lambda progress: run_export(journal, folder, progress, force=True), self)
+        self.worker.progress.connect(self.status.setText)
+        self.worker.finished_ok.connect(lambda result, f=folder: self._reexported(f, result))
+        self.worker.failed.connect(lambda text: (self.status.setText("The re-export failed."),
+                                                 info(self, "Re-export", text.splitlines()[-1][:400]),
+                                                 self._selection_changed()))
+        self.worker.start()
+
+    def _reexported(self, folder: IssueFolder, result) -> None:
+        self._selection_changed()
+        label = folder.load().label
+        if getattr(result, "ok", True):
+            self.status.setText(f"{label}: exported again; the PDFs in its output folder are new.")
+            info(self, "Re-export", f"{label} was exported again. Upload the new PDFs from its output folder "
+                                    "to the website.")
+        else:
+            self.status.setText(f"{label}: the re-export did not finish.")
+            info(self, "Re-export", "\n".join(getattr(result, "notes", [])[-5:]))
+        self.refresh()

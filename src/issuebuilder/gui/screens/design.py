@@ -13,7 +13,8 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QColorDialog, QDoubleSpi
                                QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea,
                                QToolButton, QVBoxLayout, QWidget)
 
-from ...builder.word_layout import AUTHOR_PLACEMENTS, FIRST_PAGE_DESIGNS
+from ...builder.word_layout import AUTHOR_PLACEMENTS, FIRST_PAGE_DESIGNS, TABLE_STYLES
+from ...cover.wrap import SPINE_STYLE_NAMES, spine_default_background
 from ...builder.front_matter import CONTENTS_STYLES
 from ...cover.styles import BACK_DESIGNS, BACK_LOGO_POSITIONS, COVER_PARTS, STYLE_NAMES
 from ...logo import COLOURS as LOGO_COLOURS, PLACES as LOGO_PLACES
@@ -24,6 +25,90 @@ from ...settings.defaults import PAGE_SIZE_CHOICES
 from ...settings.templates import TEMPLATES, apply_template, sample_cover_art
 from ..common import AppState, Worker, combo, error, note, set_combo
 from .layout import font_box
+
+
+def heading_label(text: str) -> QLabel:
+    label = QLabel(f"<b>{text}</b>")
+    label.setWordWrap(True)
+    return label
+
+
+def spine_sketch(screen, width_px: int = 380) -> tuple[QPixmap, str]:
+    """The spine drawn from the screen's current choices, lying on its side, and a line about it."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QFont, QFontMetrics, QPainter, QTransform
+
+    from ...cover.spine import wrap_size
+    from ...cover.wrap import physical, spine_colours, spine_margins, spine_shapes, spine_text
+    from ...settings.defaults import PAPER_SIZES_MM
+
+    journal_folder, issue_folder = screen.state.journal, screen.state.issue
+    if journal_folder is None or issue_folder is None:
+        return QPixmap(), "Open an issue to see its spine."
+    journal = journal_folder.load_journal()
+    issue = issue_folder.load()
+    journal.spine_style = screen.spine_style.currentData() or "match"
+    journal.cover_style = screen.cover_style.currentData() or journal.cover_style
+    journal.spine_title = screen.spine_title.currentData() or "full"
+    journal.spine_show_volume = screen.spine_volume.isChecked()
+    journal.spine_show_year = screen.spine_year.isChecked()
+    journal.spine_show_logo = screen.spine_logo.isChecked()
+    journal.spine_background = (screen.spine_background.property("colour") or "") \
+        if screen.spine_background.property("own") else ""
+    journal.spine_text_color = screen.spine_text_colour.property("colour") or "#FFFFFF"
+    issue.cover.spine_text = screen.spine_own_text.text().strip()
+    page_size = screen.page_size.currentData() or issue.layout.page_size
+    length_mm = PAPER_SIZES_MM[page_size][1]
+    counted = sum(int(getattr(a, "page_count", 0) or 0) for a in issue_folder.load_articles(issue))
+    pages = counted + 8 if counted else 96
+    size = wrap_size(page_size, pages, physical(issue), trimmed=True)
+    thickness_mm = max(size.spine_mm, 2.0)
+    background, colour = spine_colours(journal)
+    text = spine_text(journal, issue) if size.spine_text_allowed else ""
+
+    scale = width_px / length_mm                       # pixels per mm along the spine
+    across = max(thickness_mm * scale, 30.0)           # widened across so the words can be read
+    zoom = across / (thickness_mm * scale)
+    pixmap = QPixmap(width_px + 2, int(across) + 2)
+    pixmap.fill(QColor("#FFFFFF"))
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.fillRect(QRectF(1, 1, width_px, across), QColor(background))
+    for fill, x, y, w, h in spine_shapes(journal, thickness_mm, length_mm):
+        # Standing spine (x across, y down from the head) turned a quarter to the left.
+        painter.fillRect(QRectF(1 + y * scale, 1 + across - (x + w) * scale * zoom, h * scale, w * scale * zoom),
+                         QColor(fill))
+    head_mm, foot_mm = spine_margins(journal, length_mm)
+    logo_room = 0.0
+    logo_path = journal_folder.logo_path(journal)
+    if journal.spine_show_logo and logo_path is not None:
+        logo_mm = min(thickness_mm * 0.8, 12)
+        logo_room = logo_mm + 4
+        logo = QPixmap(str(logo_path)).transformed(QTransform().rotate(-90))
+        side = max(8, int(min(logo_mm * scale * zoom, across * 0.8)))
+        logo = logo.scaled(side, side, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        painter.drawPixmap(int(1 + head_mm * scale), int(1 + (across - logo.height()) / 2), logo)
+    if text:
+        start = (head_mm + logo_room) * scale
+        room = max(10.0, (length_mm - head_mm - foot_mm - logo_room) * scale)
+        font = QFont(journal.cover_title_font or "Liberation Sans")
+        font.setBold(True)
+        font.setPixelSize(max(7, int(min(across * 0.42, 10 * scale * 0.35 * zoom))))
+        metrics = QFontMetrics(font)
+        while metrics.horizontalAdvance(text) > room and font.pixelSize() > 7:
+            font.setPixelSize(font.pixelSize() - 1)
+            metrics = QFontMetrics(font)
+        painter.setFont(font)
+        painter.setPen(QColor(colour))
+        shown = metrics.elidedText(text, Qt.TextElideMode.ElideRight, int(room))
+        painter.drawText(QRectF(1 + start, 1, room, across), Qt.AlignmentFlag.AlignCenter, shown)
+    painter.setPen(QColor("#94A3B8"))
+    painter.drawRect(QRectF(1, 1, width_px, across))
+    painter.end()
+    line = (f"About {size.spine_mm:g} mm thick for about {pages} pages"
+            + (f" (drawn {zoom:.0f}× wider across so it can be read)." if zoom > 1.2 else ".")
+            + ("" if size.spine_text_allowed else " Too thin for text: the spine stays blank."))
+    return pixmap, line
 
 
 def _tile(t) -> QPixmap:
@@ -174,6 +259,15 @@ class DesignScreen(QWidget):
         self.authors_placement = combo(list(AUTHOR_PLACEMENTS.items()))
         first_form.addRow("Design", self.first_design)
         first_form.addRow("Authors and affiliations", self.authors_placement)
+        self.table_style = combo(list(TABLE_STYLES.items()))
+        self.table_style.setToolTip("One look for every data table in the issue. The header row repeats at the top "
+                                    "of each page when a table runs on.")
+        first_form.addRow("Tables", self.table_style)
+        self.style_captions = QCheckBox("Style captions; keep each with its picture or table")
+        self.style_captions.setToolTip("Recognises captions such as Figure 1, Fig. 2, Table 3, Chart, Plate, "
+                                       "ചിത്രം 1, പട്ടിക 2, चित्र 1, सारणी 2; centres them, sets the label in bold "
+                                       "and keeps each caption on the same page as its picture or table.")
+        first_form.addRow(self.style_captions)
         self.first_show = {}
         show_grid = QGridLayout()
         for n, (key, label) in enumerate((("show_affiliations", "Affiliations"), ("show_orcid", "ORCID iDs"),
@@ -265,18 +359,35 @@ class DesignScreen(QWidget):
         self.spine_background.clicked.connect(lambda: self.pick_colour(self.spine_background, live=True))
         self.spine_text_colour = QPushButton()
         self.spine_text_colour.clicked.connect(lambda: self.pick_colour(self.spine_text_colour, live=True))
+        self.spine_style = combo(list(SPINE_STYLE_NAMES.items()))
+        spine_form.addRow("Spine design", self.spine_style)
         spine_form.addRow("Title", self.spine_title)
         spine_form.addRow("Also show", self.spine_volume)
         spine_form.addRow("", self.spine_year)
         spine_form.addRow("", self.spine_logo)
-        spine_form.addRow("Spine colour", self.spine_background)
+        self.spine_style_colour = QPushButton("Use the design's colour")
+        self.spine_style_colour.clicked.connect(self._spine_style_colour)
+        colour_row = QHBoxLayout()
+        colour_row.addWidget(self.spine_background, 1)
+        colour_row.addWidget(self.spine_style_colour)
+        spine_form.addRow("Spine colour", colour_row)
         spine_form.addRow("Text colour", self.spine_text_colour)
         self.spine_own_text = QLineEdit()
         self.spine_own_text.setPlaceholderText("Empty: made from the choices above")
         self.spine_own_text.editingFinished.connect(lambda: self.changed("spread"))
+        self.spine_own_text.textChanged.connect(lambda *_a: self.update_spine_sketch())
         spine_form.addRow("Own spine text (this issue)", self.spine_own_text)
-        spine_form.addRow(note("Shown in 'Whole cover with spine'. An own spine text replaces the choices above "
-                               "for this issue only. Thin spines stay blank."))
+        self.spine_sketch = QLabel()
+        self.spine_sketch.setMinimumHeight(60)
+        self.spine_sketch.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.spine_sketch_note = note("")
+        spine_form.addRow(heading_label("How the spine looks (head at the left, as read with the book lying "
+                                        "face up)"))
+        spine_form.addRow(self.spine_sketch)
+        spine_form.addRow(self.spine_sketch_note)
+        spine_form.addRow(note("The sketch follows every change at once; 'Whole cover with spine' shows the exact "
+                               "result. An own spine text replaces the choices above for this issue only. "
+                               "Thin spines stay blank."))
 
         left_content = QWidget()
         left = QVBoxLayout(left_content)
@@ -351,7 +462,8 @@ class DesignScreen(QWidget):
         self.timer.timeout.connect(self.update_preview)
         self._pending_page = ""
         live = [(w, "article_first") for w in (self.first_design, self.authors_placement, self.logo_position)]
-        live += [(w, "spread") for w in (self.cover_style, self.spine_title, self.back_design, self.back_logo)]
+        live += [(w, "spread") for w in (self.cover_style, self.spine_title, self.back_design, self.back_logo,
+                                         self.spine_style)]
         live += [(self.contents_style, "contents")]
         live += [(w, "article_first") for w in (self.page_size, self.columns, self.reference_style)]
         for widget, page in live:
@@ -371,6 +483,7 @@ class DesignScreen(QWidget):
         if self.loading:
             return
         self.save(preview=False)
+        self.update_spine_sketch()
         self._pending_page = page or self._pending_page
         self.status.setText("Updating the preview…")
         self.timer.start()
@@ -387,9 +500,31 @@ class DesignScreen(QWidget):
         chosen = QColorDialog.getColor(QColor(button.property("colour") or "#1F3A5F"), self)
         if chosen.isValid():
             self._set_colour(button, chosen.name().upper())
+            if button is self.spine_background:
+                button.setProperty("own", True)
             if live:
                 self.changed("spread" if button in (self.title_colour, self.spine_background,
                                                     self.spine_text_colour) else "")
+
+    def _spine_style_colour(self) -> None:
+        self.spine_background.setProperty("own", False)
+        if self.state.journal is not None:
+            journal = self.state.journal.load_journal()
+            journal.spine_style = self.spine_style.currentData() or "match"
+            journal.cover_style = self.cover_style.currentData() or journal.cover_style
+            self._set_colour(self.spine_background, spine_default_background(journal))
+        self.changed("spread")
+
+    def update_spine_sketch(self) -> None:
+        """Draw the spine at once from the choices on screen (the exact one is in 'Whole cover with spine')."""
+        try:
+            pixmap, text = spine_sketch(self)
+        except Exception as problem:     # a sketch must never stop the screen
+            self.spine_sketch.clear()
+            self.spine_sketch_note.setText(f"The spine sketch could not be drawn: {problem}")
+            return
+        self.spine_sketch.setPixmap(pixmap)
+        self.spine_sketch_note.setText(text)
 
     def showEvent(self, event) -> None:
         """Always show the latest saved values (another screen may have changed them)."""
@@ -435,9 +570,9 @@ class DesignScreen(QWidget):
         self.spine_year.setChecked(journal.spine_show_year)
         self.spine_logo.setChecked(journal.spine_show_logo)
         self.spine_own_text.setText(self.state.issue.load().cover.spine_text if self.state.issue else "")
-        from ...settings.designs import palette
-
-        self._set_colour(self.spine_background, journal.spine_background or palette(journal)[0])
+        set_combo(self.spine_style, getattr(journal, "spine_style", "match") or "match")
+        self._set_colour(self.spine_background, journal.spine_background or spine_default_background(journal))
+        self.spine_background.setProperty("own", bool(journal.spine_background))
         self._set_colour(self.spine_text_colour, journal.spine_text_color or "#FFFFFF")
         has_logo = journal_folder.logo_path(journal) is not None
         self.logo_note.setText(("" if has_logo else "No journal logo yet: add it on the Journal screen. ")
@@ -451,6 +586,8 @@ class DesignScreen(QWidget):
             set_combo(self.first_design, layout.first_page_design)
             set_combo(self.contents_style, getattr(layout, "contents_style", "dots") or "dots")
             set_combo(self.authors_placement, layout.authors_placement)
+            set_combo(self.table_style, getattr(layout, "table_style", "shaded") or "shaded")
+            self.style_captions.setChecked(bool(getattr(layout, "style_captions", True)))
             for key, box in self.first_show.items():
                 box.setChecked(bool(getattr(layout, key)))
             self.cite_mla.setChecked(layout.cite_mla)
@@ -461,6 +598,7 @@ class DesignScreen(QWidget):
             set_combo(self.logo_position, layout.page_logo_position)
             self.logo_size.setValue(layout.page_logo_size_mm)
         self.loading = False
+        self.update_spine_sketch()
         self.images = {}
         self.picture.clear()
         self.status.setText("Press 'Update preview' to see the pages.")
@@ -525,10 +663,9 @@ class DesignScreen(QWidget):
         journal.spine_show_volume = self.spine_volume.isChecked()
         journal.spine_show_year = self.spine_year.isChecked()
         journal.spine_show_logo = self.spine_logo.isChecked()
-        from ...settings.designs import palette
-
+        journal.spine_style = self.spine_style.currentData() or "match"
         background = self.spine_background.property("colour") or ""
-        journal.spine_background = "" if background.upper() == palette(journal)[0].upper() else background
+        journal.spine_background = background if self.spine_background.property("own") else ""
         journal.spine_text_color = self.spine_text_colour.property("colour") or "#FFFFFF"
         journal.back_design = self.back_design.currentData() or "style"
         journal.back_logo_position = self.back_logo.currentData() or "none"
@@ -555,6 +692,8 @@ class DesignScreen(QWidget):
             layout.first_page_design = self.first_design.currentData() or "classic"
             layout.contents_style = self.contents_style.currentData() or "dots"
             layout.authors_placement = self.authors_placement.currentData() or "below_title"
+            layout.table_style = self.table_style.currentData() or "shaded"
+            layout.style_captions = self.style_captions.isChecked()
             for key, box in self.first_show.items():
                 setattr(layout, key, box.isChecked())
             layout.cite_mla = self.cite_mla.isChecked()

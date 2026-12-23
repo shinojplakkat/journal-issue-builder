@@ -28,7 +28,8 @@ The installers contain Python, Qt and all Python libraries.
 3. **Review** (GUI): the editor corrects labels; corrections are saved in `article.json`.
 4. **Article layout** (`builder/word_layout.py`): a copy of the author's Word file is changed —
    page size, mirrored margins, journal fonts and sizes per label, images and tables fitted to the
-   text width — and LibreOffice makes the PDF. Tables, footnotes, images and Indian scripts are kept.
+   text width — and LibreOffice makes the PDF. Tables, footnotes and images are kept. Scripts: Latin (English,
+   romanised Sanskrit with IAST / ISO 15919 diacritics), Malayalam and Devanagari.
    "Author's style" changes only page size and margins. PDF articles are inserted unchanged (scaled
    to the page size if needed, with a warning when body text would fall below 9 pt).
 5. **Assembly** (`assembler/`): front matter (title page, imprint, editorial board, contents),
@@ -100,7 +101,7 @@ editorial board and contents pages; the layout preview includes front and back c
 - `pdfops/shaped.py`: running headers and citation lines that the bundled Latin fonts cannot draw (Malayalam)
   are set on small pages of one Word file by LibreOffice, cropped and placed on the page; cached per session.
 - `analyzer/rules.py`: Malayalam markers for abstract, keywords and references, Malayalam names and institutions.
-- `settings/script_fonts.ensure_bundled_fonts()`: installs the bundled Manjari font for the current user at start-up
+- `settings/script_fonts.ensure_bundled_fonts()`: installs the bundled Manjari and Noto Serif Devanagari fonts for the current user at start-up
   when no Manjari font is installed.
 - Accessibility: picture descriptions (`Article.alt_texts`) written to `wp:docPr/@descr`; `/Lang` and
   `DisplayDocTitle` in the PDFs. PDF/A: built-in `PDFA_def.ps` and a Pillow-generated sRGB profile when
@@ -257,3 +258,28 @@ See THIRD_PARTY_NOTICES.md for the components and their licences.
   correction saved meanwhile is kept.
 - `article_sync.name_key()` compares author names without honorifics, dots and spacing.
 - `tests/test_v0132.py`.
+
+## 0.14.0 notes
+
+- `settings/script_fonts.SCRIPT_RANGES`: Devanagari (incl. Vedic extensions) and Malayalam only; other text is
+  Latin. `fonts/NotoSerifDevanagari-*.ttf` (OFL) is bundled, installed per user and by the .deb. The Liberation
+  fonts cover IAST / ISO 15919 letters and combining marks (`tests/test_v0132.py`).
+- `JournalSettings.issn_known`: set when an ISSN is saved; `checks.validation` warns about a missing ISSN only
+  after that. `gui/screens/past_issues.reexport()` runs `run_export(force=True)` for the selected issue,
+  replacing its PDFs.
+- `settings/labels.ML_DEFAULTS` and `malayalam(key, journal)`: a key missing from `labels_ml` uses the default; an
+  empty string prints English. The Journal screen saves every key.
+- `settings/models.months_between_issues()` reads the frequency with non-letters removed ("Bi-monthly").
+- `builder/word_layout.style_tables()` (before `restyle`) and `style_captions()` (after): `LayoutSettings.table_style`
+  (`shaded`, `lines`, `grid`, `keep`), `LayoutSettings.style_captions`. Captions are recognised by `CAPTION_RE`
+  (English, Malayalam, Devanagari words); keepNext ties a caption to its picture or table, header rows repeat
+  (`w:tblHeader`).
+- `tools/libreoffice.convert()` reuses one profile per session under a lock; a concurrent or failed call uses a
+  fresh temporary profile.
+- `preview.build_preview()` is serialised (`_BUSY`); `_interior_fingerprint()` ignores cover/spine settings and the
+  issue's cover assets, so a cover-only change remakes only the covers in the kept copy (`_covers_only`).
+- `cover/wrap.spine_style()`, `spine_shapes()`, `spine_margins()`, `SPINE_STYLE_NAMES`; `JournalSettings.spine_style`
+  (`match` or a cover style). `gui/screens/design.spine_sketch()` draws the spine from the screen's values.
+- Cover and print shows the cover picture from the Design preview cache (`work/_preview/cache`).
+- `gui/common.Worker.wait_all()` is called before the window closes.
+- `tests/test_v0140.py`.

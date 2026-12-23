@@ -17,6 +17,7 @@ each project; check them again before each public release.
 | Pillow | Pictures | MIT-CMU (HPND) | https://python-pillow.org |
 | Liberation Fonts 2 | Page numbers, headers, covers | SIL OFL 1.1 (fonts/LICENSE-Liberation-OFL.txt) | https://github.com/liberationfonts |
 | Manjari 2.200 | Malayalam text; included in the Linux installer | SIL OFL 1.1 (packaging/linux/fonts/manjari/OFL.txt) | https://smc.org.in/ml/fonts/manjari/ |
+| Noto Serif Devanagari 2.006 | Sanskrit and other Devanagari text | SIL OFL 1.1 (fonts/LICENSE-NotoSerifDevanagari-OFL.txt) | https://github.com/notofonts/devanagari |
 
 Programs used but not included (installed separately by the user):
 

@@ -109,7 +109,8 @@ def test_window_and_screens(qapp, tmp_path, monkeypatch):
     journal_screen.save()
     saved = window.state.journal.load_journal()
     assert saved.title == "My Test Journal" and saved.print_issn == "0317-8471"
-    assert saved.labels_ml == {"contents": "ഉള്ളടക്കം"} and saved.language == "bilingual"
+    assert saved.labels_ml["contents"] == "ഉള്ളടക്കം" and saved.labels_ml["november"] == "നവംബർ"
+    assert saved.language == "bilingual" and saved.issn_known
 
     issue_screen = window._screen("Issue")
     issue_screen.language.setCurrentIndex(issue_screen.language.findData("mixed"))

@@ -10,21 +10,14 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 
+# The journal publishes in English, Malayalam and Sanskrit (Devanagari or roman with diacritics).
+# English and roman Sanskrit (IAST / ISO 15919 marks such as ā ṛ ṃ ḥ ś ṣ) use the bundled Liberation
+# fonts, which contain every one of those letters and combining marks.
 SCRIPT_RANGES = {
-    "Arabic": ((0x0600, 0x06FF), (0x0750, 0x077F), (0x08A0, 0x08FF)),
-    "Hebrew": ((0x0590, 0x05FF),),
-    "Devanagari": ((0x0900, 0x097F),),
-    "Bengali": ((0x0980, 0x09FF),),
-    "Gurmukhi": ((0x0A00, 0x0A7F),),
-    "Gujarati": ((0x0A80, 0x0AFF),),
-    "Oriya": ((0x0B00, 0x0B7F),),
-    "Tamil": ((0x0B80, 0x0BFF),),
-    "Telugu": ((0x0C00, 0x0C7F),),
-    "Kannada": ((0x0C80, 0x0CFF),),
+    "Devanagari": ((0x0900, 0x097F), (0xA8E0, 0xA8FF), (0x1CD0, 0x1CFF)),   # incl. Vedic marks
     "Malayalam": ((0x0D00, 0x0D7F),),
-    "Sinhala": ((0x0D80, 0x0DFF),),
-    "Thai": ((0x0E00, 0x0E7F),),
 }
+BUNDLED_SCRIPT_FONTS = {"Malayalam": "Manjari", "Devanagari": "Noto Serif Devanagari"}
 SUPPORTED_SCRIPTS = tuple(SCRIPT_RANGES)
 
 
@@ -40,6 +33,8 @@ def scripts_in(text: str) -> set[str]:
 
 
 def noto_family(script: str, *, headings: bool = False) -> str:
+    if script == "Devanagari":
+        return "Noto Serif Devanagari"          # bundled; used for headings too
     return f"Noto {'Sans' if headings else 'Serif'} {script}"
 
 
@@ -147,14 +142,16 @@ def _installed_elsewhere(stem_word: str) -> bool:
 
 
 def ensure_bundled_fonts() -> list[str]:
-    """Install the bundled Malayalam font (Manjari) for the current user when it
-    is missing, so LibreOffice can typeset Malayalam articles without a manual
+    """Install the bundled Malayalam (Manjari) and Devanagari (Noto Serif Devanagari) fonts for the
+    current user when they are missing, so LibreOffice can typeset those articles without a manual
     step. No administrator rights are needed. Returns the files installed."""
     from ..pdfops.stamp import fonts_dir
 
-    if _installed_elsewhere("manjari"):
-        return []
-    files = sorted(fonts_dir().glob("Manjari-*.otf"))
+    files = []
+    if not _installed_elsewhere("manjari"):
+        files += sorted(fonts_dir().glob("Manjari-*.otf"))
+    if not _installed_elsewhere("notoserifdevanagari"):
+        files += sorted(fonts_dir().glob("NotoSerifDevanagari-*.ttf"))
     if not files:
         return []
     if sys.platform == "win32":
@@ -174,10 +171,12 @@ def ensure_bundled_fonts() -> list[str]:
                 import ctypes
                 import winreg
 
-                style = source.stem.split("-", 1)[-1]
+                family, style = source.stem.split("-", 1) if "-" in source.stem else (source.stem, "Regular")
+                family = "Noto Serif Devanagari" if family == "NotoSerifDevanagari" else family
+                kind = "OpenType" if source.suffix.lower() == ".otf" else "TrueType"
                 with winreg.CreateKey(winreg.HKEY_CURRENT_USER,
                                       r"Software\Microsoft\Windows NT\CurrentVersion\Fonts") as key:
-                    winreg.SetValueEx(key, f"Manjari {style} (OpenType)", 0, winreg.REG_SZ, str(target))
+                    winreg.SetValueEx(key, f"{family} {style} ({kind})", 0, winreg.REG_SZ, str(target))
                 ctypes.windll.gdi32.AddFontResourceW(str(target))
         if sys.platform.startswith("linux") and shutil.which("fc-cache"):
             subprocess.run([shutil.which("fc-cache"), "-f", str(root)], check=False, capture_output=True,

@@ -66,6 +66,17 @@ class BoardMember(Record):
     institution: str = ""
 
 
+def months_between_issues(frequency: str) -> int:
+    """Months from one issue to the next for a frequency as typed ('Bi-monthly', 'Half yearly', ...)."""
+    import re
+
+    word = re.sub(r"[^a-z]", "", (frequency or "").lower())
+    table = {"annual": 12, "annually": 12, "yearly": 12, "biannual": 6, "biannually": 6, "semiannual": 6,
+             "semiannually": 6, "halfyearly": 6, "twiceayear": 6, "triannual": 4, "thriceayear": 4,
+             "quarterly": 3, "bimonthly": 2, "everytwomonths": 2, "monthly": 1}
+    return table.get(word, 6)
+
+
 @dataclass
 class JournalSettings(Record):
     """Publication details (M1). Sample values; the editor replaces them."""
@@ -128,7 +139,8 @@ class JournalSettings(Record):
     spine_show_volume: bool = True     # Vol. 3, No. 2
     spine_show_year: bool = True
     spine_show_logo: bool = False
-    spine_background: str = ""         # empty = the design's main colour
+    spine_style: str = "match"         # match (the cover style) or one of cover/styles.STYLES
+    spine_background: str = ""         # empty = the spine style's own colour
     spine_text_color: str = "#FFFFFF"
     # 0.13: logo, back cover, language, labels, ISSN labels, style set
     logo_outline: bool = True
@@ -138,6 +150,7 @@ class JournalSettings(Record):
     language: str = "bilingual"        # en, ml or bilingual
     labels_ml: dict[str, str] = field(default_factory=dict)      # Malayalam wording typed by the editors
     issn_labels: str = "p"             # p (p-ISSN / e-ISSN), words, brackets
+    issn_known: bool = False           # an ISSN was entered at some time: from then on the checks expect one
     style_set: str = ""                # last ready-made style chosen (for the gallery)
 
 
@@ -169,6 +182,8 @@ class LayoutSettings(Record):
     # Article first page (0.12): design, what is shown, where the authors go.
     first_page_design: str = "classic"   # classic, modern, boxed, ruled, compact
     authors_placement: str = "below_title"   # below_title or left_column
+    table_style: str = "shaded"          # shaded, lines, grid or keep (tables as submitted)
+    style_captions: bool = True          # recognise and style "Figure 1", "Table 2", ചിത്രം, चित्र ... captions
     show_affiliations: bool = True
     show_orcid: bool = True
     show_email: bool = True

@@ -1,8 +1,9 @@
 """Fixed headings and labels the program prints, in English and (typed by the
 journal itself) in Malayalam.
 
-The Malayalam wording is never supplied by the program: the editors type it in
-the table on the Journal screen. A line left empty prints in English. An
+The program suggests Malayalam wording (ML_DEFAULTS); the editors correct it in
+the table on the Journal screen. A line the editors clear prints in English; a
+key the journal has never saved uses the suggestion. An
 issue's language (All English, All Malayalam, Mixed, or Automatic from its
 articles) decides which wording is used; a Mixed issue shows headings in both
 when the Malayalam is filled in.
@@ -36,6 +37,32 @@ LABELS: dict[str, str] = {
     "june": "June", "july": "July", "august": "August", "september": "September", "october": "October",
     "november": "November", "december": "December",
 }
+ML_DEFAULTS: dict[str, str] = {
+    "contents": "ഉള്ളടക്കം",
+    "editorial_board": "പത്രാധിപസമിതി",
+    "editor_in_chief": "മുഖ്യപത്രാധിപർ",
+    "editors": "പത്രാധിപന്മാർ",
+    "members": "അംഗങ്ങൾ",
+    "in_this_issue": "ഈ ലക്കത്തിൽ",
+    "about_journal": "ജേണലിനെക്കുറിച്ച്",
+    "aims_scope": "ലക്ഷ്യവും പരിധിയും",
+    "notes_for_authors": "ലേഖകർക്കുള്ള നിർദ്ദേശങ്ങൾ",
+    "volume": "വാല്യം",
+    "issue": "ലക്കം",
+    "author_index": "ലേഖകസൂചിക",
+    "publisher": "പ്രസാധകർ",
+    "contact": "ബന്ധപ്പെടാൻ",
+    "peer_review": "വിദഗ്ധ പരിശോധന",
+    "copyright": "പകർപ്പവകാശം",
+    "licence": "ലൈസൻസ്",
+    "how_to_cite": "ഈ പ്രബന്ധം ഉദ്ധരിക്കേണ്ട വിധം",
+    "received": "ലഭിച്ചത്",
+    "accepted": "സ്വീകരിച്ചത്",
+    "published": "പ്രസിദ്ധീകരിച്ചത്",
+    "january": "ജനുവരി", "february": "ഫെബ്രുവരി", "march": "മാർച്ച്", "april": "ഏപ്രിൽ", "may": "മേയ്",
+    "june": "ജൂൺ", "july": "ജൂലൈ", "august": "ഓഗസ്റ്റ്", "september": "സെപ്റ്റംബർ", "october": "ഒക്ടോബർ",
+    "november": "നവംബർ", "december": "ഡിസംബർ",
+}
 HEADINGS = {"contents", "editorial_board", "in_this_issue", "about_journal", "aims_scope", "notes_for_authors",
             "how_to_cite", "author_index"}
 LANGUAGES = {"en": "English", "ml": "Malayalam", "bilingual": "Bilingual (English and Malayalam)"}
@@ -60,6 +87,15 @@ def resolve(articles) -> str:
     return "mixed" if "mal" in found else "en"
 
 
+def malayalam(key: str, journal=None) -> str:
+    """The journal's Malayalam wording for key: what the editors saved (an empty line means English),
+    or the suggested wording when the journal has never saved that line."""
+    own = getattr(journal, "labels_ml", None) or {}
+    if key in own:
+        return (own.get(key) or "").strip()
+    return ML_DEFAULTS.get(key, "")
+
+
 def english(key: str, journal=None) -> str:
     own = {"contents": getattr(journal, "contents_heading", ""),
            "editorial_board": getattr(journal, "editorial_heading", "")}.get(key, "")
@@ -69,13 +105,13 @@ def english(key: str, journal=None) -> str:
 def label(key: str, journal=None, issue=None) -> str:
     """The wording to print for key in this issue."""
     base = english(key, journal)
-    malayalam = ((getattr(journal, "labels_ml", {}) or {}).get(key) or "").strip()
+    ml = malayalam(key, journal)
     lang = issue_language(issue) if issue is not None else "en"
-    if not malayalam or lang == "en":
+    if not ml or lang == "en":
         return base
     if lang == "ml":
-        return malayalam
-    return f"{base} / {malayalam}" if key in HEADINGS else base
+        return ml
+    return f"{base} / {ml}" if key in HEADINGS else base
 
 
 def month(name: str, journal=None, issue=None) -> str:
@@ -93,7 +129,6 @@ def article_labels(journal, article) -> dict[str, str]:
     """Labels for one article's own first page, in the article's language."""
     from ..outputs.metadata import language
 
-    malayalam = (getattr(journal, "labels_ml", {}) or {})
     is_ml = language(article) == "mal"
     keys = ("how_to_cite", "received", "accepted", "published")
-    return {k: ((malayalam.get(k) or "").strip() if is_ml else "") or english(k, journal) for k in keys}
+    return {k: (malayalam(k, journal) if is_ml else "") or english(k, journal) for k in keys}

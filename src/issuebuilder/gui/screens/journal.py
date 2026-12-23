@@ -99,11 +99,12 @@ class JournalScreen(QWidget):
             form.addRow(label, self.texts[key])
 
         form.addRow(heading("Headings and labels in Malayalam"))
-        form.addRow(note("Type the Malayalam wording for each heading or label. A line left empty prints in "
-                         "English. Malayalam issues use these; mixed issues show headings in both languages."))
+        form.addRow(note("Suggested Malayalam wording is filled in; correct any line as the journal prefers. "
+                         "A line left empty prints in English. Malayalam issues use these; mixed issues show "
+                         "headings in both languages."))
         keys = list(label_words.LABELS)
         self.labels_table = QTableWidget(len(keys), 2)
-        self.labels_table.setHorizontalHeaderLabels(["English", "Malayalam (typed by the journal)"])
+        self.labels_table.setHorizontalHeaderLabels(["English", "Malayalam (empty = English)"])
         self.labels_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.labels_table.verticalHeader().setVisible(False)
         self.labels_table.setMinimumHeight(260)
@@ -114,6 +115,11 @@ class JournalScreen(QWidget):
             self.labels_table.setItem(row, 0, item)
             self.labels_table.setItem(row, 1, QTableWidgetItem(""))
         form.addRow(self.labels_table)
+        restore = QPushButton("Restore suggested Malayalam wording")
+        restore.setToolTip("Put the program's suggested Malayalam wording back in every line.")
+        restore.clicked.connect(lambda: [self.labels_table.item(r, 1).setText(label_words.ML_DEFAULTS.get(k, ""))
+                                         for r, k in enumerate(self.label_keys)])
+        form.addRow(restore)
 
 
         save = QPushButton("Save journal details")
@@ -168,9 +174,8 @@ class JournalScreen(QWidget):
                 self.board.setItem(row, col, QTableWidgetItem(value))
         set_combo(self.issn_labels, getattr(j, "issn_labels", "p") or "p")
         set_combo(self.language, getattr(j, "language", "bilingual") or "bilingual")
-        own = getattr(j, "labels_ml", {}) or {}
         for row, key in enumerate(self.label_keys):
-            self.labels_table.item(row, 1).setText(own.get(key, ""))
+            self.labels_table.item(row, 1).setText(label_words.malayalam(key, j))
         for key in self.warnings:
             self._check(key)
         self.show_logo(j)
@@ -198,13 +203,13 @@ class JournalScreen(QWidget):
             if value and not issn_check.problem(value):
                 setattr(j, key, issn_check.normalise(value))
         j.issn_labels = self.issn_labels.currentData()
+        if j.print_issn.strip() or j.e_issn.strip():
+            j.issn_known = True
         j.language = self.language.currentData()
         own = {}
         for row, key in enumerate(self.label_keys):
             item = self.labels_table.item(row, 1)
-            text = item.text().strip() if item else ""
-            if text:
-                own[key] = text
+            own[key] = item.text().strip() if item else ""     # "" = print in English
         j.labels_ml = own
         return j
 

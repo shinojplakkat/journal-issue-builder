@@ -76,6 +76,8 @@ def test_one_issn_is_enough(journal):
     j.print_issn, j.e_issn = "0317-8471", ""
     assert not [f for f in _check_journal(j) if "ISSN" in f.message]
     j.print_issn = ""
+    assert not [f for f in _check_journal(j) if "ISSN" in f.message]    # no ISSN received yet: no message
+    j.issn_known = True
     assert [f.level for f in _check_journal(j) if "ISSN" in f.message] == ["warning"]
 
 
@@ -121,3 +123,18 @@ def test_sample_cover_picture_is_named_in_the_checks(journal):
     (issue.assets / "cover_classic.jpg").write_bytes(b"x")
     findings = _check_issue(s, [], issue)
     assert any("sample picture" in f.message for f in findings)
+
+
+def test_bundled_fonts_cover_sanskrit_diacritics_and_devanagari():
+    """English and roman Sanskrit (IAST / ISO 15919) diacritics, and Devanagari, have bundled glyphs."""
+    from pathlib import Path
+
+    TTFont = pytest.importorskip("fontTools.ttLib").TTFont
+    fonts = Path(__file__).parents[1] / "fonts"
+    marks = "āīūṛṝḷḹṃṁḥṅñṭḍṇśṣēōĀĪŪṚṜḶṂḤṄÑṬḌṆŚṢĒŌ\u0304\u0323\u0325\u0307\u0331"
+    for name in ("LiberationSerif-Regular", "LiberationSerif-Bold", "LiberationSerif-Italic",
+                 "LiberationSans-Regular", "LiberationSans-Bold"):
+        cmap = TTFont(fonts / f"{name}.ttf").getBestCmap()
+        assert not [c for c in marks if ord(c) not in cmap], name
+    cmap = TTFont(fonts / "NotoSerifDevanagari-Regular.ttf").getBestCmap()
+    assert all(ord(c) in cmap for c in "धर्मक्षेत्रे कुरुक्षेत्रे ॐ।॥")

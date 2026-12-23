@@ -78,7 +78,10 @@ def test_labels_follow_the_issue_language():
     assert labels.label("contents", j, issue) == "Contents"          # automatic, English articles
     issue.language = "ml"
     assert labels.label("contents", j, issue) == "ഉള്ളടക്കം"
-    assert labels.label("editorial_board", j, issue) == "Editorial Board"   # empty line prints in English
+    assert labels.label("editorial_board", j, issue) == "പത്രാധിപസമിതി"    # never saved: suggested wording
+    j.labels_ml["editorial_board"] = ""
+    assert labels.label("editorial_board", j, issue) == "Editorial Board"   # cleared line prints in English
+    assert labels.month("November", j, issue) == "നവംബർ"
     assert labels.issue_line(j, issue).startswith("വാല്യം 4")
     issue.language = "mixed"
     assert labels.label("contents", j, issue) == "Contents / ഉള്ളടക്കം"

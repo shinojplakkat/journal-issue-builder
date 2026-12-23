@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.14.0
+
+- Scripts: English, Malayalam and Sanskrit only. Sanskrit can be in Devanagari (Noto Serif Devanagari is now
+  included and installed) or in roman letters with diacritics (ā ī ū ṛ ṝ ḷ ṃ ḥ ṅ ñ ṭ ḍ ṇ ś ṣ …). The other
+  scripts were removed from the settings and the checks.
+- ISSN: an issue without an ISSN is accepted without a message and the ISSN line stays empty. Once an ISSN has
+  been entered, later issues are checked for it.
+- Past issues: "Re-export with current details…" makes an earlier issue again with the journal details as they
+  are now (for example a newly received ISSN); its old PDFs are replaced.
+- Malayalam wording for every heading, label and month is suggested and can be corrected on the Journal screen;
+  a line left empty prints in English. "Restore suggested Malayalam wording" puts the suggestions back.
+- The next-issue month suggestion understands "Bi-monthly", "Half-yearly" and similar spellings.
+- Captions of pictures and tables ("Figure 1", "Fig. 2", "Table 3", "Chart", "Plate", ചിത്രം, പട്ടിക, चित्र,
+  सारणी …) are recognised, centred with the label in bold, and kept on the same page as their picture or
+  table.
+- Tables get one look for the whole issue (Design screen → Tables): shaded header row with thin lines, rules
+  only, or a full grid; the header row repeats when a table runs onto the next page. "As submitted" keeps
+  them unchanged.
+- Faster previews: LibreOffice starts once per session instead of every time, and a change to the cover or
+  spine remakes only the covers.
+- Spine: six spine designs matching the cover styles (by default the spine follows the cover), its own colour
+  with a button to return to the design's colour, and a sketch on the Design screen that changes as you type,
+  showing the spine's thickness, logo, title, volume and issue, and year.
+- Cover and print shows the real cover as the export makes it, instead of the old drawing.
+- Closing the program while a preview is being made no longer ends with an error.
+
 ## 0.13.2
 
 Fixes found by working through the whole program as a user (first run, English, Malayalam and mixed issues,

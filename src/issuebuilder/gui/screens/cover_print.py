@@ -312,11 +312,10 @@ class CoverPrintScreen(QWidget):
         pickers.addWidget(self.front)
         pickers.addWidget(self.back)
         cover_layout.addLayout(pickers)
-        # The exact cover is shown on the Design screen (made by the real export);
-        # an approximate drawing here could disagree with it, so it is not shown.
+        # The picture below is made by the real export code (the same as the Design screen preview).
         self.live_cover_preview.setVisible(False)
-        cover_layout.addWidget(note("To see the finished cover exactly as it will print, use 'Update preview' "
-                                    "on the Design screen."))
+        cover_layout.addWidget(note("The cover below is made by the export itself, so it is exactly what will "
+                                    "print; it follows saved changes after a moment."))
         cover_layout.addWidget(self.wrap_preview)
         # Settings of the older (pre-0.10) cover only; hidden for the current cover designs.
         self.legacy_group = QGroupBox("Older cover design (journals made before version 0.10)")
@@ -637,7 +636,64 @@ class CoverPrintScreen(QWidget):
         self.result.setText(text)
         self._update_wrap_preview(wrap, s.printing.binding_mode)
 
+    def _real_cover_preview(self, wrap, binding_mode: str) -> bool:
+        """Show the cover exactly as the export makes it (current designs). False for the older design."""
+        issue_folder, journal_folder = self.state.issue, self.state.journal
+        if issue_folder is None or journal_folder is None:
+            return False
+        from ...cover.styles import STYLES
+
+        if getattr(journal_folder.load_journal(), "cover_style", "legacy") not in STYLES:
+            return False
+        name = "spread" if binding_mode == GLUE else "front_cover"
+        caption = (f"Back  |  spine {wrap.spine_mm:g} mm  |  front" if binding_mode == GLUE else "Front cover")
+        picture = issue_folder.work / "_preview" / "cache" / f"{name}.png"
+
+        def show(path: Path, note_text: str) -> None:
+            pixmap = QPixmap(str(path))
+            if pixmap.isNull():
+                return
+            self.wrap_preview.setPixmap(pixmap.scaled(540, 300, Qt.AspectRatioMode.KeepAspectRatio,
+                                                      Qt.TransformationMode.SmoothTransformation))
+            self.wrap_preview.setToolTip(f"{caption}. {note_text}")
+
+        if picture.is_file():
+            show(picture, "Updating…")
+        else:
+            self.wrap_preview.setPixmap(QPixmap())
+            self.wrap_preview.setText("Making the cover picture…")
+        worker = getattr(self, "_cover_worker", None)
+        if worker is not None and worker.isRunning():
+            self._cover_again = True
+            return True
+        from ...preview import build_preview
+        from ..common import Worker
+
+        self._cover_again = False
+        work = issue_folder.work / "_preview"
+        self._cover_worker = Worker(lambda progress: build_preview(journal_folder, issue_folder, work, progress),
+                                    self)
+
+        def done(_images) -> None:
+            if picture.is_file():
+                show(picture, "As it will be exported.")
+                self.wrap_preview.setText("")
+            if getattr(self, "_cover_again", False):
+                self._cover_again = False
+                self.calculate()
+
+        self._cover_worker.finished_ok.connect(done)
+        self._cover_worker.failed.connect(lambda text: self.wrap_preview.setText(
+            "The cover picture could not be made: " + text.strip().splitlines()[-1][:200]))
+        self._cover_worker.start()
+        return True
+
     def _update_wrap_preview(self, wrap, binding_mode: str) -> None:
+        try:
+            if self._real_cover_preview(wrap, binding_mode):
+                return
+        except Exception:
+            pass
         if binding_mode != GLUE:
             self.wrap_preview.setPixmap(QPixmap())
             self.wrap_preview.setText("Glue binding wrap preview appears here.")

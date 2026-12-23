@@ -6,6 +6,8 @@ from .. import __version__
 
 
 RELEASES = [
+    ("0.14.0", "Malayalam, English and Sanskrit; captions and tables; faster cover; spine designs",
+     "Devanagari font included and other scripts removed; Sanskrit diacritics; ISSN optional until received, past issues re-exported with current details; suggested Malayalam wording for labels and months; bi-monthly frequency; figure and table captions kept with their objects; one table style; LibreOffice started once per session and cover-only preview updates; six spine designs with own colour and a live spine sketch; real cover on Cover and print."),
     ("0.13.2", "Fixes from a complete walk-through",
      "Review corrections no longer undone by the background preview; bold Malayalam headings; editorial board heading once; Malayalam honorifics and initials; Design panel no longer cut off; wider issue title; next-issue month suggested; one ISSN enough; backup name; Books chapter import; final export only without errors; staple and booklet messages; direct articles keep their manuscript in the register."),
     ("0.13.1", "Corrections kept in step, smoother flow between screens, final export",

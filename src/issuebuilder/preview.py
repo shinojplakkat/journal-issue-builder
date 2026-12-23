@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import io
 import shutil
+import threading
 from pathlib import Path
 from typing import Callable
 
@@ -46,6 +47,99 @@ def _fingerprint(journal_folder: JournalFolder, issue_folder: IssueFolder, ids: 
             digest.update(f.read_bytes())
     digest.update(b"preview-3")
     return digest.hexdigest()
+
+
+COVER_ONLY_JOURNAL_PREFIXES = ("cover_", "spine_", "back_")
+
+
+def _interior_fingerprint(journal_folder: JournalFolder, issue_folder: IssueFolder, ids: list[str],
+                          extra: str = "") -> str:
+    """Like _fingerprint, but blind to settings that change only the covers and spine, so a cover
+    change can reuse the laid-out inside pages."""
+    import json
+
+    digest = hashlib.sha256()
+    digest.update(extra.encode())
+    journal = read_json(journal_folder.journal_file)
+    journal = {k: v for k, v in journal.items() if not k.startswith(COVER_ONLY_JOURNAL_PREFIXES)}
+    issue = read_json(issue_folder.issue_file)
+    issue.pop("cover", None)
+    issue.pop("printing", None)
+    digest.update(json.dumps(journal, sort_keys=True, default=str).encode())
+    digest.update(json.dumps(issue, sort_keys=True, default=str).encode())
+    if journal_folder.assets.is_dir():                 # the logo is printed inside too
+        for item in sorted(journal_folder.assets.iterdir()):
+            digest.update(f"{item.name}:{item.stat().st_size}:{item.stat().st_mtime_ns}".encode())
+    for article_id in ids:
+        f = issue_folder.article_file(article_id)
+        if f.is_file():
+            digest.update(f.read_bytes())
+    digest.update(b"interior-1")
+    return digest.hexdigest()
+
+
+def _apply_overrides(issue: IssueFolder, layout, all_parts: bool) -> None:
+    if layout is None and not all_parts:
+        return
+    import copy
+
+    changed = issue.load()
+    if layout is not None:
+        changed.layout = copy.deepcopy(layout)
+    if all_parts:
+        changed.layout.parts_on = {name: True for name in changed.layout.parts_on}
+        for name in ("inside_front_cover", "inside_back_cover", "aims_scope", "notes_for_authors"):
+            changed.layout.parts_on[name] = True
+        changed.layout.parts_on["author_index"] = True
+        if not changed.inside_front_cover.strip():
+            changed.inside_front_cover = "Inside front cover: notes or advertising appear here."
+        if not changed.inside_back_cover.strip():
+            changed.inside_back_cover = "Inside back cover: notes or advertising appear here."
+    issue.save(changed)
+
+
+def _covers_only(journal_folder: JournalFolder, issue_folder: IssueFolder, work: Path, width_px: int,
+                 layout, all_parts: bool, say) -> dict[str, bytes] | None:
+    """Remake only the covers in the kept preview copy; None when that is not possible."""
+    cache, root = work / "cache", work / "copy"
+    journal = JournalFolder(root / "journal") if (root / "journal").is_dir() else None
+    if journal is None or not (cache / "pages").is_file():
+        return None
+    issue = IssueFolder(journal, journal.issues_dir / issue_folder.path.name)
+    if not issue.issue_file.is_file():
+        return None
+    say("Making the covers")
+    order = read_json(issue.issue_file).get("article_order", [])
+    shutil.copyfile(journal_folder.journal_file, journal.journal_file)
+    if journal_folder.assets.is_dir():
+        shutil.rmtree(journal.assets, ignore_errors=True)
+        shutil.copytree(journal_folder.assets, journal.assets)
+    data = read_json(issue_folder.issue_file)
+    data["article_order"] = order
+    write_json(issue.issue_file, data)
+    shutil.rmtree(issue.assets, ignore_errors=True)
+    if issue_folder.assets.is_dir():
+        shutil.copytree(issue_folder.assets, issue.assets)
+    else:
+        issue.assets.mkdir(parents=True, exist_ok=True)
+    _apply_overrides(issue, layout, all_parts)
+    issue_settings = issue.load()
+    covers = cover_pages(journal, issue, journal.load_journal(), issue_settings)
+    names = [name for name, _ in PAGES + PART_PAGES]
+    images = {name: (cache / f"{name}.png").read_bytes() for name in names
+              if name not in ("front_cover", "back_cover", "spread", "look") and (cache / f"{name}.png").is_file()}
+    images["front_cover"] = _render(covers.front, 0, width_px)
+    images["back_cover"] = _render(covers.back, 0, width_px)
+    try:
+        images["spread"] = _spread(journal, issue_settings, covers, int((cache / "pages").read_text()), work,
+                                   width_px)
+    except Exception:
+        pass
+    try:
+        images["look"] = _look(images)
+    except Exception:
+        pass
+    return images
 
 
 def _render(pdf_path: Path, index: int, width_px: int) -> bytes:
@@ -125,9 +219,19 @@ def _look(images: dict[str, bytes]) -> bytes:
     return buffer.getvalue()
 
 
+_BUSY = threading.Lock()   # the Design and Cover screens share one preview folder
+
+
 def build_preview(journal_folder: JournalFolder, issue_folder: IssueFolder, work: Path,
                   progress: Callable[[str], None] | None = None, width_px: int = 560,
                   layout=None, all_parts: bool = False) -> dict[str, bytes]:
+    with _BUSY:
+        return _build_preview(journal_folder, issue_folder, work, progress, width_px, layout, all_parts)
+
+
+def _build_preview(journal_folder: JournalFolder, issue_folder: IssueFolder, work: Path,
+                   progress: Callable[[str], None] | None = None, width_px: int = 560,
+                   layout=None, all_parts: bool = False) -> dict[str, bytes]:
     """Return {page key: PNG} for the pages in PAGES (and PART_PAGES when all_parts) that exist.
 
     layout: unsaved layout settings to show instead of the issue's saved ones.
@@ -146,6 +250,18 @@ def build_preview(journal_folder: JournalFolder, issue_folder: IssueFolder, work
     cache = work / "cache"
     if (cache / "key").is_file() and (cache / "key").read_text() == key:
         return {name: (cache / f"{name}.png").read_bytes() for name in names if (cache / f"{name}.png").is_file()}
+    interior_key = _interior_fingerprint(journal_folder, issue_folder, ids, extra)
+    if (cache / "interior_key").is_file() and (cache / "interior_key").read_text() == interior_key:
+        # Only the covers or spine changed: the inside pages are already made.
+        try:
+            images = _covers_only(journal_folder, issue_folder, work, width_px, layout, all_parts, say)
+        except Exception:
+            images = None
+        if images is not None:
+            for name, data_png in images.items():
+                (cache / f"{name}.png").write_bytes(data_png)
+            (cache / "key").write_text(key)
+            return images
 
     root = work / "copy"
     shutil.rmtree(root, ignore_errors=True)
@@ -179,22 +295,7 @@ def build_preview(journal_folder: JournalFolder, issue_folder: IssueFolder, work
         say("Preparing sample articles")
         import_files(issue, issue.load(), write_samples(work / "samples"))
 
-    if layout is not None or all_parts:
-        import copy
-
-        changed = issue.load()
-        if layout is not None:
-            changed.layout = copy.deepcopy(layout)
-        if all_parts:
-            changed.layout.parts_on = {name: True for name in changed.layout.parts_on}
-            for name in ("inside_front_cover", "inside_back_cover", "aims_scope", "notes_for_authors"):
-                changed.layout.parts_on[name] = True
-            changed.layout.parts_on["author_index"] = True
-            if not changed.inside_front_cover.strip():
-                changed.inside_front_cover = "Inside front cover: notes or advertising appear here."
-            if not changed.inside_back_cover.strip():
-                changed.inside_back_cover = "Inside back cover: notes or advertising appear here."
-        issue.save(changed)
+    _apply_overrides(issue, layout, all_parts)
 
     say("Laying out the pages")
     plan = make_plan(journal, issue, say)
@@ -246,5 +347,7 @@ def build_preview(journal_folder: JournalFolder, issue_folder: IssueFolder, work
     for name, data_png in images.items():
         (cache / f"{name}.png").write_bytes(data_png)
     (cache / "key").write_text(key)
-    shutil.rmtree(root, ignore_errors=True)
+    (cache / "interior_key").write_text(interior_key)
+    (cache / "pages").write_text(str(len(plan.pages)))
+    # The laid-out copy is kept, so a later cover-only change can reuse it.
     return images

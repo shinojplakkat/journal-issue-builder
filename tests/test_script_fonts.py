@@ -24,7 +24,14 @@ def test_script_specific_font_overrides_fallbacks():
 
     assert script_font("Malayalam", layout.indic_font, layout.script_fonts) == "Manjari"
     assert script_font("Devanagari", layout.indic_font, layout.script_fonts) == "Mukta"
-    assert script_font("Tamil", layout.indic_font, layout.script_fonts) == "Noto Serif Tamil"
+    assert script_font("Devanagari", layout.indic_font, {}) == "Noto Serif Devanagari"
+
+
+def test_only_the_journals_scripts_are_handled():
+    from issuebuilder.settings.script_fonts import SUPPORTED_SCRIPTS, scripts_in
+
+    assert set(SUPPORTED_SCRIPTS) == {"Malayalam", "Devanagari"}
+    assert scripts_in("ധർമ്മം धर्म dharma") == {"Malayalam", "Devanagari"}
 
 
 def test_legacy_malayalam_font_setting_remains_supported():
