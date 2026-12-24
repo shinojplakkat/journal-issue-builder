@@ -21,9 +21,9 @@ MALAYALAM = re.compile(r"[ഀ-ൿ]")
 
 
 def _language(article: Article) -> str:
-    from .outputs.metadata import language
+    from .outputs.metadata import language_name
 
-    return "Malayalam" if language(article) == "mal" else "English"
+    return language_name(article)
 
 
 def _days(start: str, end: str) -> int | None:
@@ -186,10 +186,12 @@ def write_csv(stats: Statistics, target: Path) -> Path:
 
 def _fold(text: str) -> str:
     text = re.sub(r"(?<![\u0D00-\u0D7F])(ശ്രീമതി|ശ്രീ|ഡോ|പ്രൊഫ|പ്രൊ)\s*\.", " ", text)   # Smt., Shri, Dr., Prof.
+    text = re.sub(r"(?<![\u0900-\u097F])(श्रीमती|श्री|डॉ|डा|प्रो|आचार्य)\s*\.", " ", text)    # the same in Devanagari
     text = unicodedata.normalize("NFKD", text)
-    text = "".join(c for c in text if not unicodedata.combining(c) or MALAYALAM.match(c))
+    text = "".join(c for c in text if not unicodedata.combining(c) or MALAYALAM.match(c)
+                   or "\u0900" <= c <= "\u097F")
     text = re.sub(r"\b(dr|prof|mr|mrs|ms|shri|smt|rev|fr|sr)\b\.?", " ", text.casefold())
-    return re.sub(r"[^\wഀ-ൿ]+", " ", text).strip()
+    return re.sub(r"[^\wഀ-ൿ\u0900-\u097F]+", " ", text).strip()
 
 
 def author_key(author: Author) -> str:
@@ -243,20 +245,24 @@ def author_database(journal: JournalFolder) -> list[AuthorRecord]:
 
 
 def sort_name(name: str) -> str:
-    """Surname first for sorting ('Radhika Menon' → 'menon radhika')."""
-    words = _fold(name).split()
-    return " ".join(words[-1:] + words[:-1]) if words else ""
+    """Surname first for sorting ('Radhika Menon' → 'menon radhika', 'Shinoj P.V.' → 'shinoj p v')."""
+    from .settings.names import given_and_surname
+
+    given, surname = given_and_surname(name)
+    return f"{_fold(surname)} {_fold(given)}".strip()
 
 
 def index_name(name: str) -> str:
-    """'Radhika Menon' → 'Menon, Radhika'. Malayalam names stay as written."""
-    if MALAYALAM.search(name):
-        return name.strip()
-    words = [w for w in name.split() if w.rstrip(".").casefold() not in
-             {"dr", "prof", "mr", "mrs", "ms", "shri", "smt", "rev", "fr", "sr"}]
-    if len(words) < 2:
-        return " ".join(words)
-    return f"{words[-1]}, {' '.join(words[:-1])}"
+    """'Radhika Menon' → 'Menon, Radhika'; 'Shinoj P.V.' → 'Shinoj, P.V.'. Malayalam and Devanagari
+    names stay as written (without Dr. and the like)."""
+    from .settings.names import given_and_surname, words
+
+    if MALAYALAM.search(name) or re.search(r"[\u0900-\u097F]", name):
+        return " ".join(words(name)) or name.strip()
+    if len(words(name)) < 2:
+        return " ".join(words(name))
+    given, surname = given_and_surname(name)
+    return f"{surname}, {given}"
 
 
 def volume_author_index(journal: JournalFolder, volume: int, target: Path, journal_title: str = "") -> Path:

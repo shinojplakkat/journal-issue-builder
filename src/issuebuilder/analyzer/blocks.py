@@ -29,7 +29,11 @@ def split_names(text: str) -> list[tuple[str, str]]:
     """'A. Smith1, B. Rao2* and C. Nair' -> [(name, markers), ...]."""
     def _normalise_name(name: str) -> str:
         # Strip common honorifics/titles. The app stores authors as plain names.
+        # "Reviewed by Dr. X", "Translated by Y": the words before the name are not part of it.
+        name = re.sub(r"^(?:(?:reviewed|translated|edited|compiled|written|interviewed)\s+)?by\s+", "", name,
+                      flags=re.I)
         name = re.sub(r"^(dr|prof|mr|ms|mrs)\.?\s+", "", name, flags=re.I)
+        name = re.sub(r"^(डॉ|डा|प्रो|श्रीमती|श्री|आचार्य)\.?\s*", "", name)    # Devanagari honorifics
         name = re.sub(r"^(ഡോ|പ്രൊഫ|ശ്രീമതി|ശ്രീ)\.?\s*", "", name)      # Malayalam honorifics
         # Remove stray punctuation fragments such as "Dr. . Name".
         name = re.sub(r"\s*\.\s*\.\s*", ". ", name)
@@ -85,6 +89,11 @@ def fill_details(article: Article, word_path: Path | None = None) -> None:
     titles = texts("title")
     # Line breaks and runs of spaces inside a title become single spaces.
     article.title = " ".join(" ".join(b.text for b in titles).split())
+    if article.type == "Research article":           # the default: guess other kinds from the title
+        if re.match(r"(?i)\s*(book\s+review|review\s+of)\b|\s*പുസ്തക\s*(നിരൂപണം|പരിചയം)", article.title):
+            article.type = "Book review"
+        elif re.match(r"(?i)\s*editorial\b|\s*മുഖപ്രസംഗം|\s*പത്രാധിപക്കുറിപ്പ്|\s*सम्पादकीयम्?", article.title):
+            article.type = "Editorial"
     article.subtitle = " ".join(" ".join(b.text for b in texts("subtitle")).split()).lstrip(":").strip()
 
     # Authors with their markers, in order of appearance (first, second, third author).

@@ -212,6 +212,12 @@ class MainWindow(QMainWindow):
             books_screen.book_changed.connect(self._book_changed)
         if self.permission("Issue") != "edit":
             new_issue.setEnabled(False)
+        past_screen = next((screen for name, screen in self.screens if name == "Past issues"), None)
+        if past_screen is not None and self.permission("Export") != "edit":
+            from .common import lock_off
+
+            lock_off(past_screen.reexport_button, past_screen)     # re-exporting makes new PDFs
+            past_screen.reexport_button.setToolTip("Re-exporting needs permission to export.")
 
     SCREEN_AREAS = {"Journal": "journal", "Submissions": "submissions", "Issue": "issues", "Review": "issues",
                     "Design": "design", "Layout": "design", "Cover and print": "design", "Export": "export",

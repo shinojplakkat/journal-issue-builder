@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.14.2
+
+Fixes from a second production-style run: submissions with two reviewers, reports, letters, a revised
+version and acceptance; English, Sanskrit (Devanagari) and Malayalam articles with figures, wide tables and
+references; a book review; two-column B5 and one-column A4 layouts; offprints, statistics, publishing files,
+users with limited roles, backup and restore, final export.
+
+- Wide tables in two-column pages are set across the whole page width with their caption, instead of
+  being squeezed into one column.
+- Sanskrit articles in Devanagari: abstract (सारांशः), keywords (मुख्यशब्दाः), references (ग्रन्थसूची) and
+  affiliations (विभागः, विश्वविद्यालयः …) are recognised; डॉ., प्रो., श्री are treated as titles, so a
+  corrected name no longer prints "डॉ. डॉ."; the article is marked Sanskrit (sa) in the PDF, register,
+  statistics and publishing files.
+- Submissions: Sanskrit can be chosen as the language.
+- File names keep Devanagari vowel signs and Malayalam chandrakkala (they were dropped).
+- Names written with initials after them ("Shinoj P.V.", "Anil Kumar R.") are cited and listed as
+  "Shinoj, P. V." and "Anil Kumar, R." (citations, RIS, BibTeX, JATS, DOAJ, author index) and file names use the
+  name, not the initial.
+- "Reviewed by" before a reviewer's name is not part of the name; titles beginning "Book Review" or
+  "Editorial" set the article type.
+- A revision letter sets the status to Revision requested, a revised version to Revised and an acceptance
+  letter to Accepted.
+- People who may only look at a screen can no longer use buttons that the screen switched on again after a
+  row was chosen (for example Re-export, Edit title and authors, Check references); re-exporting a past issue
+  needs permission to export.
+
 ## 0.14.1
 
 Fixes from running 0.14.0 as a journal office would (new journal, English, Sanskrit and Malayalam articles

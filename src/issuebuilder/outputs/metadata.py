@@ -27,6 +27,8 @@ MONTHS = {m: i for i, m in enumerate(
     ["January", "February", "March", "April", "May", "June", "July", "August", "September",
      "October", "November", "December"], start=1)}
 MALAYALAM = re.compile(r"[ഀ-ൿ]")
+DEVANAGARI = re.compile(r"[\u0900-\u097F\uA8E0-\uA8FF\u1CD0-\u1CFF]")
+LANGUAGE_NAMES = {"mal": "Malayalam", "san": "Sanskrit", "eng": "English"}
 LICENCES = {  # text in the journal's licence → Zenodo licence id
     "attribution-noncommercial-noderivatives": "cc-by-nc-nd-4.0",
     "attribution-noncommercial-sharealike": "cc-by-nc-sa-4.0",
@@ -40,28 +42,34 @@ LICENCES = {  # text in the journal's licence → Zenodo licence id
 # --------------------------------------------------------------------------- helpers
 
 def language(article: Article) -> str:
-    """ISO 639-3 code from the article's own text: 'mal' for Malayalam, else 'eng'."""
+    """ISO 639-3 code from the article's own text: 'mal' for Malayalam, 'san' for Devanagari
+    (the journal's Devanagari articles are Sanskrit), else 'eng'. Sanskrit written in roman letters
+    cannot be told from English by its letters, so it counts as 'eng'."""
     text = " ".join([article.title, article.abstract] + [b.text for b in article.blocks[:40]])
-    letters = [c for c in text if c.isalpha()]
+    letters = [c for c in text if c.isalpha() or DEVANAGARI.match(c) or MALAYALAM.match(c)]
     if not letters:
         return "eng"
-    share = sum(1 for c in letters if MALAYALAM.match(c)) / len(letters)
-    return "mal" if share > 0.3 else "eng"
+    if sum(1 for c in letters if MALAYALAM.match(c)) / len(letters) > 0.3:
+        return "mal"
+    if sum(1 for c in letters if DEVANAGARI.match(c)) / len(letters) > 0.3:
+        return "san"
+    return "eng"
+
+
+def language_name(article: Article) -> str:
+    return LANGUAGE_NAMES.get(language(article), "English")
 
 
 def iso2(code: str) -> str:
-    return {"mal": "ml", "eng": "en"}.get(code, "en")
+    return {"mal": "ml", "san": "sa", "eng": "en"}.get(code, "en")
 
 
 def split_name(name: str) -> tuple[str, str]:
-    """('Given names', 'Surname'). Titles such as Dr. and Prof. are dropped."""
-    words = [w for w in name.replace(",", " ").split()
-             if w.rstrip(".").lower() not in {"dr", "prof", "mr", "mrs", "ms", "shri", "smt", "rev", "fr", "sr"}]
-    if not words:
-        return "", name.strip()
-    if len(words) == 1:
-        return "", words[0]
-    return " ".join(words[:-1]), words[-1]
+    """('Given names', 'Surname'). Titles such as Dr., Prof., ഡോ. and डॉ. are dropped; initials written
+    after the name ('Shinoj P.V.') are the given part."""
+    from ..settings.names import given_and_surname
+
+    return given_and_surname(name)
 
 
 def publication_date(article: Article, issue: IssueSettings) -> str:
@@ -296,7 +304,7 @@ def bibtex(articles: list[Article], journal: JournalSettings, issue: IssueSettin
             "pages": f"{start}--{end}" if start and end and start != end else start,
             "year": str(issue.year), "month": issue.month[:3].lower(), "publisher": journal.publisher,
             "issn": journal.print_issn, "doi": a.doi, "keywords": ", ".join(a.keywords),
-            "abstract": a.abstract, "language": "malayalam" if language(a) == "mal" else "english",
+            "abstract": a.abstract, "language": language_name(a).lower(),
         }
         body = ",\n".join(f"  {k} = {{{_bib_escape(v)}}}" for k, v in fields.items() if v)
         entries.append(f"@article{{{key},\n{body}\n}}\n")

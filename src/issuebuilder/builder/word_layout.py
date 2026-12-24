@@ -1048,6 +1048,75 @@ def shrink_wide_tables(document, layout: LayoutSettings) -> int:
     return count
 
 
+FULL_WIDTH_TABLE_COLUMNS = 4
+
+
+def _section_break(final, columns: int, continuous: bool):
+    """A paragraph that ends a section with this many columns (Word keeps section settings in the
+    last paragraph of the section)."""
+    sect = deepcopy(final)
+    for el in sect.findall(qn("w:cols")) + sect.findall(qn("w:type")):
+        sect.remove(el)
+    for el in sect.findall(qn("w:headerReference")) + sect.findall(qn("w:footerReference")) \
+            + sect.findall(qn("w:titlePg")) + sect.findall(qn("w:pgNumType")):
+        sect.remove(el)                               # headers continue from the article's first section
+    if continuous:
+        _set_continuous(sect)
+    cols = OxmlElement("w:cols")
+    cols.set(qn("w:num"), str(columns))
+    if columns > 1 and final.find(qn("w:cols")) is not None:
+        cols.set(qn("w:space"), final.find(qn("w:cols")).get(qn("w:space"), "425"))
+    _insert_after_margins(sect, cols)
+    paragraph = OxmlElement("w:p")
+    p_pr = OxmlElement("w:pPr")
+    spacing = OxmlElement("w:spacing")
+    for key, value in (("before", "0"), ("after", "0"), ("line", "20"), ("lineRule", "exact")):
+        spacing.set(qn(f"w:{key}"), value)
+    p_pr.append(spacing)
+    p_pr.append(sect)
+    paragraph.append(p_pr)
+    return paragraph
+
+
+def full_width_tables(document, layout: LayoutSettings, skip_columns: int | None = None) -> int:
+    """In a two-column layout, a table with several columns (and its caption) is set across the
+    whole page width, between the columns of text, instead of being squeezed into one column."""
+    columns = int(getattr(layout, "columns", 1) or 1)
+    body = document.element.body
+    final = body.find(qn("w:sectPr"))
+    if columns < 2 or final is None:
+        return 0
+    count = 0
+    for table in list(body.iterchildren(qn("w:tbl"))):
+        width = table_columns(table)
+        if width < FULL_WIDTH_TABLE_COLUMNS or (skip_columns and width >= skip_columns):
+            continue
+        first = last = table
+        before, after = _sibling(table, -1), _sibling(table, 1)
+        if before is not None and before.tag == qn("w:p") and caption_label("".join(before.itertext())):
+            first = before
+        elif after is not None and after.tag == qn("w:p") and caption_label("".join(after.itertext())):
+            last = after
+        if first.getprevious() is None or any(el.tag == qn("w:sectPr") for el in first.getprevious().iter()):
+            continue                                   # right after a section break: leave as it is
+        first.addprevious(_section_break(final, columns, continuous=True))
+        last.addnext(_section_break(final, 1, continuous=True))
+        count += 1
+    if count and final.find(qn("w:type")) is None:
+        _set_continuous(final)
+    return count
+
+
+def _set_continuous(sect) -> None:
+    kind = OxmlElement("w:type")
+    kind.set(qn("w:val"), "continuous")
+    page_size = sect.find(qn("w:pgSz"))
+    if page_size is not None:
+        page_size.addprevious(kind)
+    else:
+        sect.append(kind)
+
+
 def landscape_wide_tables(document, layout: LayoutSettings) -> int:
     """Put each very wide table on its own landscape page(s).
 
@@ -1376,6 +1445,7 @@ def prepare_word(source: Path, target: Path, article: Article, layout: LayoutSet
         align_body_paragraphs(document, article, layout)
     apply_alt_texts(document, article.alt_texts)
     shrink_wide_tables(document, layout)
+    full_width_tables(document, layout, LANDSCAPE_TABLE_COLUMNS if article.landscape_tables else None)
     if article.landscape_tables:
         landscape_wide_tables(document, layout)
     target.parent.mkdir(parents=True, exist_ok=True)

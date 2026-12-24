@@ -35,9 +35,9 @@ def split_names(text: str) -> list[str]:
 
 def _language(article: Article) -> str:
     try:
-        from .outputs.metadata import language
+        from .outputs.metadata import language_name
 
-        return "Malayalam" if language(article) == "mal" else "English"
+        return language_name(article)
     except Exception:
         return "English"
 

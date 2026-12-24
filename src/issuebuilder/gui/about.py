@@ -6,6 +6,8 @@ from .. import __version__
 
 
 RELEASES = [
+    ("0.14.2", "Fixes from a second production run",
+     "Wide tables across both columns; Sanskrit (Devanagari) front matter, titles and language; Sanskrit in Submissions; Devanagari and Malayalam file names; Kerala name order in citations and metadata; Reviewed by and book review type; letters update the status; view-only buttons stay off and re-export needs export permission."),
     ("0.14.1", "Fixes from a production run",
      "Title page stays on one page with a logo; own publisher in the copyright line; old export files moved to output/_old_files; short tables kept on one page; Design table and caption choices saved at once; Cover and print fits smaller windows; picture-resolution warning only below 90 % of the target."),
     ("0.14.0", "Malayalam, English and Sanskrit; captions and tables; faster cover; spine designs",

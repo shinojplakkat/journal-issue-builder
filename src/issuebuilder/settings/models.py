@@ -445,7 +445,10 @@ class Article(Record):
     def first_author_surname(self) -> str:
         if not self.authors or not self.authors[0].name.strip():
             return "Author"
-        return self.authors[0].name.strip().split()[-1]
+        words = self.authors[0].name.strip().split()
+        # "Anil Kumar R." / "Shinoj P.V.": the surname is the last word that is not an initial.
+        full = [w for w in words if len(w.replace(".", "")) > 2 or not w.endswith(".")]
+        return (full or words)[-1]
 
     def header_title(self) -> str:
         text = self.short_title or self.title

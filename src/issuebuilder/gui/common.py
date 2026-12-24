@@ -193,6 +193,28 @@ SAFE_BUTTON_WORDS = ("open", "show", "preview", "refresh", "search", "view", "sa
                      "save author", "volume author", "earlier versions", "page", "zoom", "next", "previous")
 
 
+class _StayOff(QObject):
+    """Keeps a switched-off button off: screens switch their buttons on again when a row is chosen."""
+
+    def eventFilter(self, obj, event) -> bool:
+        from PySide6.QtCore import QEvent
+
+        if event.type() == QEvent.Type.EnabledChange and obj.property("view_only_locked") and obj.isEnabled():
+            obj.setEnabled(False)
+        return False
+
+
+def lock_off(button, owner) -> None:
+    """Switch a button off for good (for people who may only look)."""
+    keeper = owner.property("_stay_off")
+    if keeper is None:
+        keeper = _StayOff(owner)
+        owner.setProperty("_stay_off", keeper)
+    button.setProperty("view_only_locked", True)
+    button.installEventFilter(keeper)
+    button.setEnabled(False)
+
+
 def make_view_only(widget) -> None:
     """Let a screen be looked at but not changed: text becomes read-only, choices
     and change buttons are switched off. Buttons that only open, show or
@@ -225,7 +247,7 @@ def make_view_only(widget) -> None:
             continue
         if not text and not child.isCheckable():
             continue          # icon-only tool buttons (scrolling, tabs)
-        child.setEnabled(False)
+        lock_off(child, widget)
     widget.setProperty("view_only", True)
 
 

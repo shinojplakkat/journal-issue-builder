@@ -291,3 +291,16 @@ See THIRD_PARTY_NOTICES.md for the components and their licences.
 - `outputs/export._set_aside_old_outputs()` moves files of the outputs being remade to `output/_old_files`.
 - `builder/word_layout.style_tables()` keeps tables of up to 15 rows together (cantSplit + keepNext).
 - `tests/test_v0141.py`.
+
+## 0.14.2 notes
+
+- `builder/word_layout.full_width_tables()`: in layouts with two or more columns, top-level tables with
+  `FULL_WIDTH_TABLE_COLUMNS` (4) or more columns, with an adjacent caption, are put in a one-column continuous
+  section.
+- `settings/names.given_and_surname()`: trailing initials are the given part; used by `citation`,
+  `outputs/metadata.split_name` and `statistics.index_name/sort_name`.
+- `outputs/metadata.language()` returns `san` for Devanagari text; `language_name()`, `iso2()` map it.
+- `analyzer/rules.py`: `SA_ABSTRACT`, `SA_KEYWORDS`, `SA_REFERENCES`, Devanagari institution words;
+  `NO_CAPITALS_TEXT` for name lines.
+- `gui/common.lock_off()`: view-only buttons stay disabled (event filter on EnabledChange).
+- `tests/test_v0142.py`.

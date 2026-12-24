@@ -57,7 +57,7 @@ class NewSubmissionDialog(QDialog):
         self.authors = QLineEdit()
         self.authors.setPlaceholderText("Names as in the manuscript, separated by commas")
         self.email = QLineEdit()
-        self.language = combo([("English", "English"), ("Malayalam", "Malayalam")])
+        self.language = combo([("English", "English"), ("Malayalam", "Malayalam"), ("Sanskrit", "Sanskrit")])
         self.type = combo([(t, t) for t in ARTICLE_TYPES])
         self.received = QLineEdit(date.today().isoformat())
         self.received.setPlaceholderText(DATE_HINT)
@@ -260,7 +260,7 @@ class SubmissionsScreen(QWidget):
         self.title = QLineEdit()
         self.authors = QLineEdit()
         self.email = QLineEdit()
-        self.language = combo([("English", "English"), ("Malayalam", "Malayalam")])
+        self.language = combo([("English", "English"), ("Malayalam", "Malayalam"), ("Sanskrit", "Sanskrit")])
         self.type = combo([(t, t) for t in ARTICLE_TYPES])
         self.received = QLineEdit()
         self.status = combo([(s, s) for s in STATUSES])
@@ -662,6 +662,8 @@ class SubmissionsScreen(QWidget):
             return
         self.editorial.add_version(self.current, Path(path))
         self.current.blind_file = ""     # the next reviewer gets a new blind copy
+        if self.current.status in ("Under review", "Revision requested"):
+            self.current.status = "Revised"
         self.save_register()
         self.state.log("Revised version added", self.current.number)
         self.show_current()
@@ -884,6 +886,13 @@ class SubmissionsScreen(QWidget):
             if kind == "proof" and not sub.proof.sent:
                 sub.proof.sent = date.today().isoformat()
                 self.save_register()
+            # The letter records the decision in the register too (the status can still be changed).
+            before = ("Received", "Under plagiarism check", "Under review", "Revision requested", "Revised")
+            new_status = {"revision": "Revision requested", "acceptance": "Accepted"}.get(kind)
+            if new_status and sub.status in before and sub.status != new_status:
+                sub.status = new_status
+                self.save_register()
+                self.fill_table()
             self.show_current()
             if files:
                 open_file(files[-1])

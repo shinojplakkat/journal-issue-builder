@@ -23,13 +23,17 @@ LOW_CONFIDENCE = 0.6
 FRONT_LABELS = {"title", "subtitle", "author", "orcid", "email", "institution"}
 
 MALAYALAM_TEXT = re.compile(r"[\u0D00-\u0D7F]")
+DEVANAGARI_TEXT = re.compile(r"[\u0900-\u097F]")
+NO_CAPITALS_TEXT = re.compile(r"[\u0D00-\u0D7F\u0900-\u097F]")      # scripts without capital letters
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 INSTITUTION_WORDS = re.compile(
     r"\b(university|universiti|department|dept\.?|institute|college|school|faculty|centre|center|"
     r"academy|kalamandalam|research|laboratory|hospital|vidyalaya|vidyapeeth|mahavidyalaya)\b"
     # Malayalam: university, college, department, school, institute, research, professor, Kalamandalam
     r"|സർവ(്വ)?കലാശാല|സര്‍വ(്വ)?കലാശാല|കോളേജ്|കോളജ്|വകുപ്പ്|വിഭാഗം|സ്കൂൾ|വിദ്യാലയ|സ്ഥാപനം|ഗവേഷണ|ഗവേഷക|"
-    r"പ്രൊഫസർ|പ്രൊഫസര്‍|അദ്ധ്യാപക|അധ്യാപക|കലാമണ്ഡലം|കേന്ദ്രം",
+    r"പ്രൊഫസർ|പ്രൊഫസര്‍|അദ്ധ്യാപക|അധ്യാപക|കലാമണ്ഡലം|കേന്ദ്രം"
+    # Sanskrit / Hindi in Devanagari: department, university, college, institute, Kalamandalam
+    r"|विभाग|विश्वविद्यालय|महाविद्यालय|विद्यापीठ|संस्थान|शोधकेन्द्र|अनुसन्धान|कलामण्डल|आचार्य|प्राध्यापक",
     re.IGNORECASE,
 )
 # Postal addresses ("Address: Vallathol Nagar, Cheruthuruthy, Thrissur", "Kerala 679531").
@@ -46,7 +50,14 @@ ML_KEYWORDS = (r"താക്കോൽ\s*വാക്കുകൾ|താക്�
                r"പ്രധാന\s*വാക്കുകൾ|ബീജ\s*പദങ്ങൾ|ബീജപദങ്ങൾ|താക്കോൽവാക്കുകൾ")
 ML_REFERENCES = (r"ഗ്രന്ഥസൂചി|ഗ്രന്ഥസൂചിക|സഹായക\s*ഗ്രന്ഥങ്ങൾ|സഹായക\s*ഗ്രന്ഥങ്ങള്‍|സഹായകഗ്രന്ഥങ്ങൾ|"
                  r"സഹായ\s*ഗ്രന്ഥങ്ങൾ|അവലംബം|അവലംബങ്ങൾ|അവലംബഗ്രന്ഥങ്ങൾ|റഫറൻസുകൾ|റഫറന്‍സുകള്‍|ഗ്രന്ഥ\s*സൂചി")
-WORD_END = r"(?![\w\u0D00-\u0D7F])"
+# Sanskrit (Devanagari): abstract, keywords and references headings.
+SA_ABSTRACT = r"सारांशः|सारांश|सारसङ्क्षेपः|सारसंक्षेपः|संक्षेपः|सारः|शोधसारः|शोधसार|प्रबन्धसारः"
+SA_KEYWORDS = r"मुख्यशब्दाः|मुख्य\s*शब्दाः|मुख्यशब्द|कुञ्जीशब्दाः|कुंजीशब्दाः|बीजशब्दाः|कूटशब्दाः|मूलशब्दाः"
+SA_REFERENCES = r"ग्रन्थसूची|ग्रंथसूची|सन्दर्भग्रन्थसूची|सन्दर्भग्रन्थाः|संदर्भग्रंथसूची|सहायकग्रन्थाः|सन्दर्भाः"
+ML_ABSTRACT += "|" + SA_ABSTRACT
+ML_KEYWORDS += "|" + SA_KEYWORDS
+ML_REFERENCES += "|" + SA_REFERENCES
+WORD_END = r"(?![\w\u0D00-\u0D7F\u0900-\u097F])"
 ABSTRACT_START = re.compile(r"^\s*(abstract|summary|" + ML_ABSTRACT + ")" + WORD_END + r"\s*[:.\-–—]?\s*",
                             re.IGNORECASE)
 KEYWORDS_START = re.compile(r"^\s*(key\s*-?\s*words?|index terms|" + ML_KEYWORDS + ")" + WORD_END
@@ -102,12 +113,12 @@ def looks_like_name(text: str) -> bool:
     # A name line does not end like a sentence ("A. K. Rao" ends in a letter).
     if text.rstrip().endswith((".", ":")) and len(words) > 4:
         return False
-    if MALAYALAM_TEXT.search(text):
-        # Malayalam has no capitals: a short line (at most 6 words per name, a
+    if NO_CAPITALS_TEXT.search(text):
+        # Malayalam and Devanagari have no capitals: a short line (at most 6 words per name, a
         # few names) with no sentence ending, institution or e-mail is a name line.
         names = [n for n in re.split(r"[,;&]|\band\b|\s+ഉം\s+|\s+എന്നിവർ", text) if n.strip()]
         return len(words) <= 12 and all(len(n.split()) <= 6 for n in names) \
-            and not text.rstrip().endswith(("।", ".", "?"))
+            and not text.rstrip().endswith(("।", "॥", ".", "?", ":"))
     capitalised = sum(1 for w in words if w[0].isupper() or not w[0].isalpha())
     return capitalised / len(words) >= 0.75
 

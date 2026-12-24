@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 
+from .settings import names
 from .settings.models import Article, IssueSettings, JournalSettings
 
 MALAYALAM = re.compile(r"[ഀ-ൿ]")
@@ -18,15 +19,19 @@ Pieces = list[tuple[str, bool]]
 
 
 def _words(name: str) -> list[str]:
-    return [w for w in name.replace(",", " ").split() if w.rstrip(".").lower() not in TITLES
-            and not w.startswith(("ഡോ.", "പ്രൊഫ."))]
+    return names.words(name)
+
+
+def _indic(name: str) -> bool:
+    return bool(MALAYALAM.search(name) or re.search(r"[\u0900-\u097F]", name))
 
 
 def _surname_first(name: str) -> str:
     words = _words(name)
-    if MALAYALAM.search(name) or len(words) < 2:
+    if _indic(name) or len(words) < 2:
         return " ".join(words) or name.strip()
-    return f"{words[-1]}, {' '.join(words[:-1])}"
+    given, surname = names.given_and_surname(name)
+    return f"{surname}, {given}"
 
 
 def _plain(name: str) -> str:
@@ -35,10 +40,10 @@ def _plain(name: str) -> str:
 
 def _initials(name: str) -> str:
     words = _words(name)
-    if MALAYALAM.search(name) or len(words) < 2:
+    if _indic(name) or len(words) < 2:
         return " ".join(words) or name.strip()
-    initials = " ".join(f"{w[0].upper()}." for w in words[:-1] if w)
-    return f"{words[-1]}, {initials}"
+    given, surname = names.given_and_surname(name)
+    return f"{surname}, {names.initials(given)}"
 
 
 def _title(article: Article) -> str:

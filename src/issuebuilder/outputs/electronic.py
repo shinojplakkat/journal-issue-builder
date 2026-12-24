@@ -185,7 +185,7 @@ def electronic_articles(plan: Plan, journal: JournalSettings, issue: IssueSettin
             author="; ".join(a.name for a in article.authors if a.name),
             subject=f"{journal.title}, Vol. {issue.volume}, No. {issue.number}, {issue.year}, pp. {placement.pages_label}",
             keywords="; ".join(article.keywords),
-            language="ml-IN" if metadata.language(article) == "mal" else "en",
+            language={"mal": "ml-IN", "san": "sa"}.get(metadata.language(article), "en"),
         )
         name = unique_name(f"{issue.slug}_{safe_name(article.first_author_surname, 20)}_"
                            f"{safe_name(article.short_title or article.title, 30)}", used, ".pdf")
