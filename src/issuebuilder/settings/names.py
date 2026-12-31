@@ -9,18 +9,25 @@ from __future__ import annotations
 import re
 
 TITLES = {"dr", "prof", "mr", "mrs", "ms", "shri", "sri", "smt", "rev", "fr", "sr"}
-INDIC_TITLES = ("ഡോ.", "പ്രൊഫ.", "ശ്രീമതി", "ശ്രീ", "डॉ.", "डा.", "प्रो.", "श्रीमती", "श्री", "आचार्य")
+# Dr., Prof., Smt., Sri in Malayalam and Devanagari. A full stop or a space must follow, because many
+# names begin with the same letters: ശ്രീജിത്ത്, ശ്രീധരൻ, श्रीनिवास.
+INDIC_TITLE = re.compile(r"^(?:ഡോ|പ്രൊഫ|പ്രൊ|ശ്രീമതി|ശ്രീ|डॉ|डा|प्रो|श्रीमती|श्री|आचार्य)(?:\.\s*|\s+)")
 INITIAL = re.compile(r"^(?:[^\W\d_]{1,2}\.)+[^\W\d_]?\.?$|^[A-Z]$")
+
+
+def without_indic_title(name: str) -> str:
+    """The name without ഡോ., ശ്രീ, डॉ. and the like at its beginning (also two of them: പ്രൊഫ. ഡോ.)."""
+    while True:
+        shorter = INDIC_TITLE.sub("", name, count=1)
+        if shorter == name or not shorter.strip():
+            return name
+        name = shorter
 
 
 def words(name: str) -> list[str]:
     """The words of a name without Dr., Prof., ഡോ., डॉ. and the like."""
-    out = []
-    for w in name.replace(",", " ").split():
-        if w.rstrip(".").lower() in TITLES or w.startswith(INDIC_TITLES):
-            continue
-        out.append(w)
-    return out
+    name = without_indic_title(" ".join(name.replace(",", " ").split()))
+    return [w for w in name.split() if w.rstrip(".").lower() not in TITLES]
 
 
 def is_initial(word: str) -> bool:

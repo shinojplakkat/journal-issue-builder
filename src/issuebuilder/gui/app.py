@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, QStandardPaths, Qt
+from PySide6.QtCore import QSettings, QStandardPaths, Qt, QTimer
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (QApplication, QFileDialog, QHBoxLayout, QLabel, QMainWindow,
                                QMessageBox, QPlainTextEdit, QPushButton, QButtonGroup, QStackedWidget,
@@ -566,6 +566,10 @@ class MainWindow(QMainWindow):
                 self.backup_now("on-close", quiet=True)
         from .common import Worker
 
+        # A preview timer must not start a new job in a window that is already closed.
+        self.closed = True
+        for timer in self.findChildren(QTimer):
+            timer.stop()
         Worker.wait_all()
         super().closeEvent(event)
 

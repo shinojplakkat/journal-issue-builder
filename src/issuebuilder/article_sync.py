@@ -18,6 +18,7 @@ from __future__ import annotations
 import re
 
 from .settings.models import Article, Author, Block
+from .settings.names import without_indic_title
 
 FRONT = ("title", "subtitle", "author")
 
@@ -34,8 +35,7 @@ def _clean(text: str) -> str:
 def name_key(name: str) -> str:
     """A name without honorifics, dots and spacing, to tell a real change from a different way of writing."""
     text = re.sub(r"^(dr|prof|mr|ms|mrs|smt|sri|shri)\.?\s+", "", _clean(name), flags=re.I)
-    text = re.sub(r"^(ഡോ|പ്രൊഫ|ശ്രീമതി|ശ്രീ)\.?\s*", "", text)
-    text = re.sub(r"^(डॉ|डा|प्रो|श्रीमती|श्री|आचार्य)\.?\s*", "", text)      # Devanagari honorifics
+    text = without_indic_title(text)
     return re.sub(r"[\s.]", "", text).lower()
 
 

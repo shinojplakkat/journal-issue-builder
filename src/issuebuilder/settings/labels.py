@@ -104,6 +104,9 @@ def english(key: str, journal=None) -> str:
 
 def label(key: str, journal=None, issue=None) -> str:
     """The wording to print for key in this issue."""
+    fixed = getattr(journal, "label_overrides", None) or {}      # a book's own words (books/press.py)
+    if key in fixed:
+        return fixed[key]
     base = english(key, journal)
     ml = malayalam(key, journal)
     lang = issue_language(issue) if issue is not None else "en"

@@ -29,13 +29,9 @@ from .interior import build_interior
 
 def how_to_cite(journal: JournalSettings, issue: IssueSettings, placement: ArticlePlacement) -> str:
     a = placement.article
-    names = []
-    for author in a.authors:
-        parts = author.name.replace(".", ". ").split()
-        if not parts:
-            continue
-        initials = " ".join(p[0] + "." for p in parts[:-1] if p[0].isalpha())
-        names.append(f"{parts[-1]}, {initials}".strip(", "))
+    from ..citation import _initials
+
+    names = [_initials(author.name) for author in a.authors if author.name.strip()]
     who = ", ".join(names[:-1]) + (", & " if len(names) > 1 else "") + names[-1] if names else "Author"
     text = (f"{who} ({issue.year}). {a.title}. {journal.title}, {issue.volume}({issue.number}), "
             f"{placement.pages_label}.")

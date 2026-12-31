@@ -34,7 +34,9 @@ def test_import_copies_source_without_modifying_it(tmp_path):
     assert folder.load().chapters[0].id == "ch001"
 
 
-def test_chapter_page_labels_do_not_count_inserted_blanks_as_body_pages():
+def test_chapters_open_on_odd_page_numbers():
     chapters = [(Chapter(id="one"), None, 2), (Chapter(id="two"), None, 3)]
 
     assert _chapter_page_labels(3, chapters, True) == {"one": "1", "two": "3"}
+    chapters = [(Chapter(id="one"), None, 3), (Chapter(id="two"), None, 3)]
+    assert _chapter_page_labels(3, chapters, True) == {"one": "1", "two": "5"}      # page 4 is blank, but counted

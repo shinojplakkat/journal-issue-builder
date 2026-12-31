@@ -6,6 +6,8 @@ from .. import __version__
 
 
 RELEASES = [
+    ("0.14.3", "Fixes from a press test; covers and print files for books",
+     "Glued covers keep their title over a picture and fill the bleed; long-edge flip for glued issues; Malayalam words on the spine; names such as ശ്രീജിത്ത് kept whole; PDF/A with Malayalam authors; books have a Cover and print tab, glue or staple print files, Malayalam front matter, end matter after the chapters and odd pages on the right."),
     ("0.14.2", "Fixes from a second production run",
      "Wide tables across both columns; Sanskrit (Devanagari) front matter, titles and language; Sanskrit in Submissions; Devanagari and Malayalam file names; Kerala name order in citations and metadata; Reviewed by and book review type; letters update the status; view-only buttons stay off and re-export needs export permission."),
     ("0.14.1", "Fixes from a production run",

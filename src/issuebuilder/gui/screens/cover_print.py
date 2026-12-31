@@ -379,20 +379,23 @@ class CoverPrintScreen(QWidget):
         self.min_spine = spin(5, 0, 30, 0.5, 1, " mm", click_only=True)
         self.staple_warning = int_spin(60, 8, 400, click_only=True)
         form.addRow("Binding", self.binding)
-        form.addRow("Extra inner margin (gutter), staples", self.gutter_staple)
-        form.addRow("Extra inner margin (gutter), glue", self.gutter_glue)
+        form.addRow("Binding gutter, staples (each page moves half of it outwards)", self.gutter_staple)
+        form.addRow("Binding gutter, glue (each page moves half of it outwards)", self.gutter_glue)
         form.addRow(self.crop_marks)
         form.addRow(note("Paper profiles control the printer instructions and whether to convert interiors to grayscale."))
-        for paper in ("A5", "A4", "A3", "A2"):
+        for paper in ("A5", "A4", "A3", "A2", "other"):
             duplex = QCheckBox("Duplex")
-            flip = combo([("short", "Flip short edge"), ("long", "Flip long edge")])
+            flip = combo([("auto", "Flip: automatic"), ("short", "Flip short edge"), ("long", "Flip long edge")])
+            flip.setToolTip("Automatic is right for most printers: long edge for pages in reading order (glue), "
+                            "short edge for folded booklets (staples). Change it only if the calibration sheet "
+                            "comes out upside down on the back.")
             colour = combo([("grayscale", "Black and white"), ("color", "Colour")])
             row = QHBoxLayout()
             row.addWidget(duplex)
             row.addWidget(flip)
             row.addWidget(colour)
             self.paper_profiles[paper] = (duplex, flip, colour)
-            form.addRow(f"{paper} paper profile", row)
+            form.addRow("Other sizes (B5, 6 × 9 in …)" if paper == "other" else f"{paper} paper profile", row)
         from ...cover.spine import COVER_GSM_CHOICES, GSM_CHOICES, PAPER_TYPES
 
         self.paper_gsm = QComboBox()
@@ -525,7 +528,7 @@ class CoverPrintScreen(QWidget):
             profile = p.paper_profiles.get(paper, {})
             duplex, flip, colour = controls
             duplex.setChecked(profile.get("duplex", True))
-            set_combo(flip, profile.get("flip_edge", "long" if paper == "A5" else "short"))
+            set_combo(flip, profile.get("flip_edge", "auto") if p.flip_choice else "auto")
             set_combo(colour, profile.get("color_mode", "grayscale" if p.grayscale else "color"))
         self.thickness.setValue(p.paper_thickness_mm)
         self.paper_gsm.setCurrentText(f"{p.paper_gsm:g}")
@@ -564,6 +567,7 @@ class CoverPrintScreen(QWidget):
                     "color_mode": colour.currentData()}
             for paper, (duplex, flip, colour) in self.paper_profiles.items()
         }
+        p.flip_choice = True             # from here on the saved edges are the person's own (or automatic)
         p.paper_gsm = self._number(self.paper_gsm, p.paper_gsm)
         p.paper_type = self.paper_type.currentData() or "ordinary"
         p.cover_gsm = self._number(self.cover_gsm, p.cover_gsm)
@@ -593,7 +597,7 @@ class CoverPrintScreen(QWidget):
         self.staple_warning.setValue(defaults.stapled_page_warning)
         for paper, (duplex, flip, colour) in self.paper_profiles.items():
             duplex.setChecked(True)
-            set_combo(flip, "long" if paper == "A5" else "short")
+            set_combo(flip, "auto")
             set_combo(colour, "grayscale" if defaults.grayscale else "color")
         self.calculate()
         self.state.message.emit("Print defaults restored; save the settings to keep them")

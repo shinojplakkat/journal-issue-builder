@@ -174,6 +174,17 @@ def make_pdfa2b(source: Path, target: Path, title: str = "Journal issue") -> tup
                     for annotation in page.obj.get("/Annots", []):
                         if annotation.get("/Subtype") != "/Popup":
                             annotation["/F"] = int(annotation.get("/F", 0)) | 4
+                # The same Ghostscript stops at any other document detail it cannot write (Malayalam
+                # names, a dash in the subject): these are taken out here and put back below.
+                details = {key: str(pdf.docinfo[key]) for key in ("/Author", "/Subject", "/Keywords")
+                           if key in pdf.docinfo}
+                for key in list(pdf.docinfo.keys()):
+                    try:
+                        plain = str(pdf.docinfo[key]).isascii()
+                    except Exception:
+                        plain = False
+                    if not plain:
+                        del pdf.docinfo[key]
                 pdf.save(pdfa_source)
             result = GHOSTSCRIPT.run([
                 "-dPDFA=2", "-dBATCH", "-dNOPAUSE", "-dSAFER",
@@ -197,6 +208,12 @@ def make_pdfa2b(source: Path, target: Path, title: str = "Journal issue") -> tup
             with pikepdf.open(target) as pdf:
                 with pdf.open_metadata(set_pikepdf_as_editor=False) as metadata:
                     metadata["dc:title"] = plain_title
+                    if details.get("/Author"):
+                        metadata["dc:creator"] = [a.strip() for a in details["/Author"].split(";") if a.strip()]
+                    if details.get("/Subject"):
+                        metadata["dc:description"] = details["/Subject"]
+                    if details.get("/Keywords"):
+                        metadata["pdf:Keywords"] = details["/Keywords"]
                 pdf.save(metadata_target)
             metadata_target.replace(target)
         finally:

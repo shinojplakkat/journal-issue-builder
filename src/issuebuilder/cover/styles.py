@@ -114,8 +114,8 @@ def _box_document(box: TextBox, body_font: str, indic_font: str, target: Path) -
         p.paragraph_format.line_spacing = 1.05
         run = p.add_run(line.text)
         set_run_font(run, line.font or body_font, line.size, indic_font)
-        run.font.bold = line.bold
-        run.font.italic = line.italic
+        run.font.bold = run.font.cs_bold = line.bold              # cs: Malayalam and Devanagari
+        run.font.italic = run.font.cs_italic = line.italic
         run.font.color.rgb = RGBColor.from_string(line.colour.lstrip("#").upper())
     if first:  # an empty box still needs one paragraph
         doc.add_paragraph(" ")
@@ -337,7 +337,7 @@ def designs(style: str, journal: JournalSettings, issue: IssueSettings, articles
                 Line(journal.title, 24 * k, bold=True, colour=primary, align="left", font=head, after=6),
                 Line(tagline, 9 * k, colour=accent, align="left", font=head, after=3),
                 Line(front_issn, 7 * k, colour=primary, align="left", font=head)]),
-            TextBox("front_issue", m + 3 * k, 4 * k, W - 2 * m - 3 * k, H * 0.17 - 7 * k, [
+            TextBox("front_issue", m + 7 * k, 4 * k, W - 2 * m - 7 * k, H * 0.17 - 8 * k, [
                 Line(issue_title, 10 * k, bold=True, colour="#FFFFFF", align="left", font=head, after=2),
                 Line(issue_line, 9 * k, colour="#FFFFFF", align="left", font=head, after=2),
                 Line(publisher, 7.5 * k, colour="#FFFFFF", align="left", font=head)]),
@@ -648,12 +648,11 @@ def build_covers(style: str, journal: JournalSettings, issue: IssueSettings, art
                              "shortened; trim the text in the journal details.")
     targets = []
     for side, design in (("front", front), ("back", back)):
-        base = folder / f".{side}_shapes.pdf"
+        base = folder / f"{side}_base.pdf"           # kept: the bleed is made from it (no text)
         base.write_bytes(_shapes_pdf(design, W, H))
         layers = [Layer(done[sources[b.name]], rect=(_mm(b.x), _mm(b.y), _mm(b.x + b.w), _mm(b.y + b.h)))
                   for b in design.boxes if sources[b.name] in done]
         target = folder / f"{side}.pdf"
         compose.overlay_page(base, layers, target)
-        base.unlink(missing_ok=True)
         targets.append(target)
     return targets[0], targets[1], notes

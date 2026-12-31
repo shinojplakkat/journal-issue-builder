@@ -111,6 +111,25 @@ class Book(Record):
     page_number_position: str = "outside"
     contributors: list[Contributor] = field(default_factory=list)
     chapters: list[Chapter] = field(default_factory=list)
+    # Cover, spine and printing (0.14.3)
+    cover_style: str = "classic"            # cover/styles.STYLES
+    cover_color: str = "#1F3A5F"
+    cover_accent_color: str = "#B08D57"
+    cover_front_image: str = ""             # files in the book's assets folder
+    cover_back_image: str = ""
+    back_cover_text: str = ""
+    spine_style: str = "match"
+    spine_text: str = ""                    # empty = title and author or editor
+    spine_show_logo: bool = False
+    make_print_files: bool = True
+    binding: str = "glue"                   # glue or staple
+    paper_gsm: float = 80
+    paper_type: str = "ordinary"
+    cover_gsm: float = 300
+    cover_sheet: str = "auto"
+    bleed_mm: float = 3
+    measured_stack_mm: float = 0
+    grayscale_interior: bool = True
     created_at: str = ""
     updated_at: str = ""
 

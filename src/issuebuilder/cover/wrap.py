@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import io
 import math
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -26,13 +27,13 @@ from ..builder import front_matter as fm
 from ..pdfops import compose, merge
 from ..pdfops.compose import Layer
 from ..pdfops.inspect import PT_PER_MM
-from ..pdfops.stamp import SANS, register_fonts
+from ..pdfops.stamp import SANS, printable, register_fonts
 from ..pdfops.imposition import booklet_sheet_mm
 from ..settings.defaults import PAPER_SIZES_MM, SHEET_FOR_BOOKLET, PhysicalSettings
 from ..settings.load_save import IssueFolder, JournalFolder
 from ..settings.models import IssueSettings, JournalSettings
 from ..settings.designs import cover_colors, palette
-from ..settings.labels import issue_line, label as _lbl
+from ..settings.labels import issue_language, issue_line, label as _lbl
 from .spine import WrapSize, wrap_size
 from .logo import add_logo
 from .styles import STYLES, build_covers
@@ -46,8 +47,8 @@ def _mm(v: float) -> float:
 class CoverPages:
     front: Path
     back: Path
-    front_image: Path | None = None   # the uploaded pictures, used to fill the bleed exactly
-    back_image: Path | None = None
+    front_base: Path | None = None    # the same covers without their text, to fill the bleed
+    back_base: Path | None = None
     notes: list = None                # warnings, e.g. cover text that did not fit
     logo: Path | None = None          # journal logo, for the spine
 
@@ -538,7 +539,7 @@ def cover_pages(journal_folder: JournalFolder, issue_folder: IssueFolder, journa
         articles = issue_folder.load_articles(issue)
         front, back, notes = build_covers(journal.cover_style, journal, issue, articles, folder,
                                           asset(issue.cover.front_image), asset(issue.cover.back_image), logo)
-        return CoverPages(front, back, asset(issue.cover.front_image), asset(issue.cover.back_image), notes,
+        return CoverPages(front, back, folder / "front_base.pdf", folder / "back_base.pdf", notes,
                           journal_folder.logo_path(journal))
 
     front_color, back_color = cover_colors(journal, issue.cover)
@@ -639,11 +640,15 @@ def spine_text(journal: JournalSettings, issue: IssueSettings) -> str:
         parts.append(journal.title)
     number = []
     if getattr(journal, "spine_show_volume", True):
-        number.append(f"Vol. {issue.volume}, No. {issue.number}")
+        if issue_language(issue) == "ml":
+            number.append(f"{_lbl('volume', journal, issue)} {issue.volume}, "
+                          f"{_lbl('issue', journal, issue)} {issue.number}")
+        else:
+            number.append(f"Vol. {issue.volume}, No. {issue.number}")
     if getattr(journal, "spine_show_year", True):
         number.append(str(issue.year))
     if number:
-        parts.append(", ".join(number) if len(number) == 2 and "Vol." in number[0] else "   ".join(number))
+        parts.append(", ".join(number))
     return "   •   ".join(p for p in parts if p)
 
 
@@ -873,6 +878,42 @@ def cover_sheet(wrap: WrapSize, issue: IssueSettings) -> tuple[str, float, float
     return ("exact size", round(need_w, 1), round(need_h, 1))
 
 
+def _with_bleed(page: Path, base: Path | None, x: float, y: float, w: float, h: float,
+                left: float, right: float, bleed: float) -> list[Layer]:
+    """A cover page at its exact size at (x, y), with its colours carried on over the bleed.
+
+    The page itself is never enlarged, so what is trimmed is what the preview shows. Below it lie
+    copies (without the text) stretched sideways, upwards and downwards, and both ways for the
+    corners, so every colour band and picture runs straight on past the trim line.
+    """
+    under = base if base is not None and Path(base).is_file() else page
+    x0, x1, y0, y1 = _mm(x - left), _mm(x + w + right), _mm(y - bleed), _mm(y + h + bleed)
+    return [Layer(under, rect=(x0, y0, x1, y1), stretch=True),
+            Layer(under, rect=(x0, _mm(y), x1, _mm(y + h)), stretch=True),
+            Layer(under, rect=(_mm(x), y0, _mm(x + w), y1), stretch=True),
+            Layer(page, rect=(_mm(x), _mm(y), _mm(x + w), _mm(y + h)), stretch=True)]
+
+
+def _crop_marks(c, left: float, bottom: float, width: float, height: float, bleed: float) -> None:
+    """Crop marks at the four corners of the trimmed size (mm), outside the bleed."""
+    for x, dx in ((left, -1), (left + width, 1)):
+        for y, dy in ((bottom, -1), (bottom + height, 1)):
+            c.line(_mm(x), _mm(y + dy * (bleed + 1)), _mm(x), _mm(y + dy * (bleed + 6)))
+            c.line(_mm(x + dx * (bleed + 1)), _mm(y), _mm(x + dx * (bleed + 6)), _mm(y))
+
+
+def _separate_sheet(width: float, height: float, issue: IssueSettings) -> tuple[float, float]:
+    """The sheet for one cover page printed on its own: the chosen one (either way round), else exact."""
+    choice = getattr(issue.export, "cover_sheet", "auto") or "auto"
+    names = [choice] if choice in COVER_SHEETS else [] if choice == "exact" else ["A3"]
+    for name in names:
+        long, short = COVER_SHEETS[name]
+        for w, h in ((short, long), (long, short)):
+            if width + 2 * 7 <= w and height + 2 * 7 <= h:
+                return w, h
+    return width + 2 * MARK_ROOM, height + 2 * MARK_ROOM
+
+
 def glue_cover(covers: CoverPages, journal: JournalSettings, issue: IssueSettings, interior_pages: int,
                folder: Path, name: str) -> tuple[list[Path], list[str], WrapSize]:
     """Flat wrap with spine for professional binding."""
@@ -885,97 +926,91 @@ def glue_cover(covers: CoverPages, journal: JournalSettings, issue: IssueSetting
     if not wrap.spine_text_allowed:
         notes.append(f"Spine is {spine:g} mm, below {settings.min_spine_for_text_mm:g} mm: spine left blank.")
     spine_page = None
+    work = folder / "_spine"
     if spine > 0:
         try:
-            spine_page, spine_notes = spine_pdf(journal, issue, wrap.height_mm, spine, folder / "_spine",
-                                                covers.logo, wrap.spine_text_allowed)
+            spine_page, spine_notes = spine_pdf(journal, issue, page_h, spine, work, covers.logo,
+                                                wrap.spine_text_allowed)
             notes += spine_notes
         except Exception as problem:
             notes.append(f"The spine could not be made: {problem}")
 
     files: list[Path] = []
     sheet = cover_sheet(wrap, issue)
+
+    def spine_layers(x: float, y: float) -> list[Layer]:
+        if spine_page is None:
+            return []
+        return _with_bleed(spine_page, None, x, y, spine, page_h, 0, 0, bleed)
+
     if sheet is not None and getattr(issue.export, "complete_cover", True):
         sheet_name, sheet_w, sheet_h = sheet          # landscape
         if sheet_name != "A3":
             notes.append(f"Complete cover on {sheet_name} ({sheet_w:g} × {sheet_h:g} mm).")
         ox, oy = (sheet_w - wrap.width_mm) / 2, (sheet_h - wrap.height_mm) / 2  # wrap's lower-left corner
-        # Covers are stretched over the bleed so colour reaches beyond the trim line.
-        back_rect = (_mm(ox), _mm(oy), _mm(ox + bleed + page_w), _mm(oy + wrap.height_mm))
-        front_x = ox + bleed + page_w + spine
-        front_rect = (_mm(front_x), _mm(oy), _mm(front_x + page_w + bleed), _mm(oy + wrap.height_mm))
-        bleed_w, bleed_h = page_w + bleed, wrap.height_mm
-        layers = []
-        for picture, page, rect, label in ((covers.back_image, covers.back, back_rect, "back"),
-                                           (covers.front_image, covers.front, front_rect, "front")):
-            if picture is not None:
-                # A picture is drawn again at the bleed size, so the colour runs past the trim.
-                page = image_page(picture, folder / f".{label}_bleed.pdf", bleed_w, bleed_h)
-            layers.append(Layer(page, rect=rect, shrink=True, expand=True))
-        spine_l = ox + bleed + page_w
-        if spine_page is not None:
-            layers.append(Layer(spine_page, rect=(_mm(spine_l), _mm(oy), _mm(spine_l + spine),
-                                                  _mm(oy + wrap.height_mm)), shrink=True, expand=True))
+        back_x, y = ox + bleed, oy + bleed
+        spine_x = back_x + page_w
+        front_x = spine_x + spine
+        layers = _with_bleed(covers.back, covers.back_base, back_x, y, page_w, page_h, bleed, 0, bleed)
+        layers += _with_bleed(covers.front, covers.front_base, front_x, y, page_w, page_h, 0, bleed, bleed)
+        layers += spine_layers(spine_x, y)
 
         def marks(c):
             c.setStrokeColor(black)
             c.setLineWidth(0.3)
-            trim_l, trim_r = ox + bleed, ox + wrap.width_mm - bleed
-            trim_b, trim_t = oy + bleed, oy + wrap.height_mm - bleed
-            spine_l, spine_r = ox + bleed + page_w, ox + bleed + page_w + spine
             if spine_page is None:
                 c.setFillColor(HexColor(spine_colours(journal)[0]))
-                c.rect(_mm(spine_l), _mm(oy), _mm(spine), _mm(wrap.height_mm), stroke=0, fill=1)
+                c.rect(_mm(spine_x), _mm(oy), _mm(spine), _mm(wrap.height_mm), stroke=0, fill=1)
             if issue.printing.crop_marks:
-                # Crop marks at the four corners, outside the bleed.
-                for x in (trim_l, trim_r):
-                    for y in (trim_b, trim_t):
-                        dy = -1 if y == trim_b else 1
-                        dx = -1 if x == trim_l else 1
-                        c.line(_mm(x), _mm(y + dy * (bleed + 1)), _mm(x), _mm(y + dy * (bleed + 6)))
-                        c.line(_mm(x + dx * (bleed + 1)), _mm(y), _mm(x + dx * (bleed + 6)), _mm(y))
+                _crop_marks(c, back_x, y, 2 * page_w + spine, page_h, bleed)
                 # Fold marks for the spine, top and bottom.
-                for x in (spine_l, spine_r):
+                for x in (spine_x, front_x):
                     c.line(_mm(x), _mm(oy - 1), _mm(x), _mm(oy - 6))
                     c.line(_mm(x), _mm(oy + wrap.height_mm + 1), _mm(x), _mm(oy + wrap.height_mm + 6))
             c.setFillColor(black)
             c.setFont(SANS, 7)
-            c.drawString(_mm(8), _mm(6), f"{name}  |  wrap {wrap.width_mm:g} x {wrap.height_mm:g} mm incl. "
+            c.drawString(_mm(8), _mm(3), f"{_plain_name(name)}  |  wrap {wrap.width_mm:g} x {wrap.height_mm:g} mm incl. "
                                          f"{bleed:g} mm bleed  |  spine {spine:g} mm  |  {interior_pages} pages  |  print at 100%")
 
         layers.append(Layer(_marks_overlay(_mm(sheet_w), _mm(sheet_h), marks)))
         target = folder / f"{name}_cover_glue_{wrap.file_label()}.pdf"
         compose.compose_sheet(_mm(sheet_w), _mm(sheet_h), layers, target)
-        for label in ("front", "back"):
-            (folder / f".{label}_bleed.pdf").unlink(missing_ok=True)
         files.append(target)
     else:
         if getattr(issue.export, "complete_cover", True):
             notes.append(f"The complete cover ({wrap.width_mm:g} × {wrap.height_mm:g} mm) does not fit on the chosen "
                          "sheet: front and back covers and a spine strip are given as separate pages. Choose a "
-                         "larger sheet (SRA3, 13 × 19 in, or the exact size) on the Export screen.")
-        # Spine strip on its own page
-        strip = io.BytesIO()
-        c = canvas.Canvas(strip, pagesize=(_mm(spine + 20), _mm(page_h + 20)))
-        c.rect(_mm(10), _mm(10), _mm(spine), _mm(page_h))
-        c.showPage()
-        c.save()
-        strip_path = folder / f".{name}_spine_strip.pdf"
-        frame = folder / f".{name}_spine_frame.pdf"
-        frame.write_bytes(strip.getvalue())
-        if spine_page is not None:
-            compose.overlay_page(frame, [Layer(spine_page, rect=(_mm(10), _mm(10), _mm(10 + spine),
-                                                                 _mm(10 + page_h)), shrink=True, expand=True)],
-                                 strip_path)
-            frame.unlink(missing_ok=True)
-        else:
-            frame.replace(strip_path)
+                         "larger sheet (SRA3, 13 × 19 in, or the exact size) on the Cover and print screen.")
+        # Front, back and spine strip, each on its own page with bleed and trim marks.
+        parts = []
+        for label, page, base, w in (("front", covers.front, covers.front_base, page_w),
+                                     ("back", covers.back, covers.back_base, page_w),
+                                     ("spine", spine_page, None, spine)):
+            if page is None:
+                continue
+            sheet_w, sheet_h = _separate_sheet(w + 2 * bleed, page_h + 2 * bleed, issue)
+            x, y = (sheet_w - w) / 2, (sheet_h - page_h) / 2
+
+            def marks(c, x=x, y=y, w=w):
+                if issue.printing.crop_marks:
+                    c.setStrokeColor(black)
+                    c.setLineWidth(0.3)
+                    _crop_marks(c, x, y, w, page_h, bleed)
+
+            part = folder / f".{name}_{label}.pdf"
+            compose.compose_sheet(_mm(sheet_w), _mm(sheet_h),
+                                  _with_bleed(page, base, x, y, w, page_h, bleed, bleed, bleed)
+                                  + [Layer(_marks_overlay(_mm(sheet_w), _mm(sheet_h), marks))], part)
+            parts.append(part)
         target = folder / f"{name}_cover_glue_separate_spine{spine:g}mm.pdf"
-        out, sources = merge.assemble([(covers.front, 0), (covers.back, 0), (strip_path, 0)], page_w, page_h)
-        try:
-            merge.save(out, target)
-        finally:
-            sources.close()
-            strip_path.unlink(missing_ok=True)
+        merge.concatenate(parts, target)
+        for part in parts:
+            part.unlink(missing_ok=True)
         files.append(target)
+    shutil.rmtree(work, ignore_errors=True)        # working files do not belong in the print folder
     return files, notes, wrap
+
+
+def _plain_name(name: str) -> str:
+    """The file name for the information line, which is set in a Latin font."""
+    return name if printable(name) else "cover"

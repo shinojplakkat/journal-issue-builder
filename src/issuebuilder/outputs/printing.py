@@ -29,6 +29,27 @@ def binding_mode(issue: IssueSettings) -> str:
     return issue.printing.binding_mode
 
 
+def flip_edge_for(mode: str, printing, paper: str) -> str:
+    """Which edge the printer must turn the sheet on: 'long' or 'short'.
+
+    Pages in reading order stand upright (long edge). A folded booklet has two pages side by side
+    on a sheet lying on its side (short edge). A choice saved for the paper on the Cover and print
+    screen replaces this; files saved before 0.14.3 hold the old fixed values, which count as
+    automatic.
+    """
+    chosen = (printing.paper_profiles.get(profile_key(printing, paper)) or {}).get("flip_edge", "auto")
+    if chosen in ("long", "short") and not getattr(printing, "flip_choice", False):
+        chosen = "auto"
+    if chosen in ("long", "short"):
+        return chosen
+    return "long" if mode == GLUE else "short"
+
+
+def profile_key(_printing, paper: str) -> str:
+    """The paper profile's name: B5, 170 × 240 mm and 6 × 9 in share one profile."""
+    return paper if paper in ("A5", "A4", "A3", "A2") else "other"
+
+
 def print_interior(plan: Plan, journal: JournalSettings, issue: IssueSettings, folder: Path,
                    name: str, *, proof: bool) -> tuple[list[Path], list[str]]:
     """Make the interior print file for the issue's binding mode. Returns (files, notes)."""
@@ -47,9 +68,9 @@ def print_interior(plan: Plan, journal: JournalSettings, issue: IssueSettings, f
     folder.mkdir(parents=True, exist_ok=True)
     size = layout.page_size
     paper = size if mode == GLUE else SHEET_FOR_BOOKLET.get(size, "A4")
-    profile = printing.paper_profiles.get(paper, {})
+    profile = printing.paper_profiles.get(profile_key(printing, paper), {})
     duplex = profile.get("duplex", True)
-    flip_edge = profile.get("flip_edge", "long" if paper == "A5" else "short")
+    flip_edge = flip_edge_for(mode, printing, paper)
     color_mode = profile.get("color_mode", "grayscale" if printing.grayscale else "color")
     # The colour words in the notes are filled in once grayscale conversion has been tried.
     if mode == GLUE:

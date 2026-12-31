@@ -173,7 +173,9 @@ def _spread(journal: JournalFolder, settings, covers, interior_pages: int, work:
     pictures = []
     for path, px in ((covers.back, half), (spine, max(6, int(half * spine_mm / w_mm))), (covers.front, half)):
         pictures.append(Image.open(io.BytesIO(_render(path, 0, px))).convert("RGB"))
-    height = max(p.height for p in pictures)
+    # The covers give the height: a very thin spine is drawn a little wider so it can be seen, and
+    # must not make the whole picture taller.
+    height = max(pictures[0].height, pictures[2].height)
     sheet = Image.new("RGB", (sum(p.width for p in pictures), height), "white")
     x = 0
     for picture in pictures:

@@ -50,6 +50,8 @@ def portal_url(text: str) -> str:
 
 def issn_line(journal) -> str:
     """'p-ISSN 1234-5679   e-ISSN 2345-6789' with the journal's chosen labels."""
+    if getattr(journal, "identifier_line", None) is not None:
+        return journal.identifier_line               # a book's ISBN (books/press.py)
     print_label, online_label = LABELS.get(getattr(journal, "issn_labels", "p"), LABELS["p"])
     parts = [f"{print_label} {normalise(journal.print_issn)}" if journal.print_issn and
              journal.print_issn != "0000-0000" else "",

@@ -304,3 +304,23 @@ See THIRD_PARTY_NOTICES.md for the components and their licences.
   `NO_CAPITALS_TEXT` for name lines.
 - `gui/common.lock_off()`: view-only buttons stay disabled (event filter on EnabledChange).
 - `tests/test_v0142.py`.
+
+## 0.14.3 notes
+
+- `cover/wrap.glue_cover()`: covers at exact page size over stretched copies of the text-free cover
+  (`CoverPages.front_base`, `back_base`) for the bleed; `_separate_sheet()` and `_crop_marks()` for separate pages.
+- `pdfops/compose.Layer.stretch`; `compose_sheet()` opens each source once.
+- `outputs/printing.flip_edge_for()` (glue: long edge, staple: short edge) unless `PrintSettings.flip_choice` is
+  set; `profile_key()` maps B5, 6x9 and 170x240 to the `other` paper profile.
+- `settings/names.without_indic_title()`: a Malayalam or Devanagari title counts only when a full stop or a space
+  follows it.
+- `tools/ghostscript.make_pdfa2b()` takes non-ASCII document details out before the conversion and puts author,
+  subject and keywords back into the metadata.
+- `books/matter.py`: front and end matter as Word pages through LibreOffice, with English and Malayalam `LABELS`.
+- `books/press.py`: `as_journal()` lets a book use the journal's cover, spine and print code; `press_files()`,
+  `cover_preview()`, `thickness()`.
+- `books/export.export_book_files()` returns `BookResult(pdf, files, notes)`; `_sequence()` places the parts and
+  counts blank pages.
+- `gui/screens/books.keep_typed()` saves typed values before a chapter import, a change of book and closing.
+- `gui/common.Worker.start()` does nothing when its window is closed (`MainWindow.closed`).
+- `tests/test_v0143.py`.

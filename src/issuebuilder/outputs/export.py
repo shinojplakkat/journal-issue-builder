@@ -208,16 +208,17 @@ def run_export(journal_folder: JournalFolder, issue_folder: IssueFolder,
             size = issue.layout.page_size
             if mode == GLUE:
                 interior_paper = size if size in calibration.SHEETS else "A3"
-                papers = {interior_paper: False, "A3": True}
+                papers = [(interior_paper, False), ("A3", True)]
             else:
                 sheet = SHEET_FOR_BOOKLET.get(size, "A4")
-                papers = {sheet: True}
-            for paper, landscape in papers.items():
+                papers = [(sheet, True)]
+            for paper, landscape in papers:
                 target = print_dir / f"calibration_{paper}{'_landscape' if landscape else ''}.pdf"
-                profile = issue.printing.paper_profiles.get(paper, {})
+                profile = issue.printing.paper_profiles.get(printing.profile_key(issue.printing, paper), {})
                 calibration.calibration_sheet(
                     paper, target, issue.printing.unprintable_edge_mm, landscape,
-                    profile.get("duplex", True), profile.get("flip_edge", "long" if paper == "A5" else "short"))
+                    profile.get("duplex", True),
+                    printing.flip_edge_for("staple" if landscape else GLUE, issue.printing, paper))
                 result.files.append(target)
 
         if offprints:

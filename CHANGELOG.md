@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.14.3
+
+Fixes from a press test: journal issues and books in English and Malayalam, in A5, 6 × 9 in, 170 × 240 mm, B5,
+A4 and A3, stapled and glued, with every cover design, with and without cover pictures.
+
+Journal issues
+
+- Glued cover with a cover picture: the title, issue line, logo and ISSN are printed again (only the picture
+  was printed).
+- Glued issues: the duplex instruction is now long-edge flip for every page size (all sizes except A5 said short
+  edge, which prints the backs upside down). Cover and print has "Flip: automatic".
+- The cover colour and picture reach the full bleed on all sides, also at the head and foot.
+- Front, back and spine given as separate pages have bleed and trim marks.
+- Malayalam issues: വാല്യം and ലക്കം on the spine instead of "Vol." and "No."; cover titles are bold.
+- Malayalam and Devanagari names that begin like a title keep their first letters (ശ്രീജിത്ത്, ശ്രീധരൻ, श्रीनिवास).
+- PDF/A copies are made for issues and articles with Malayalam or Sanskrit author names, and for offprints.
+- Colour or black and white can be chosen for B5, 6 × 9 in and 170 × 240 mm inside pages.
+- A glued A3 issue gets a test sheet for the inside pages as well as for the cover.
+- Offprints cite "Shinoj, P. V.", as the rest of the issue does.
+- The cover picture on Cover and print is no longer squeezed when the spine is thin.
+- Contemporary cover: the text at the foot no longer touches the edge of its block.
+- Closing the program while a preview is about to be made no longer ends it with an error.
+
+Books
+
+- New Cover and print tab: six cover designs, colours, pictures, back-cover text, spine, paper and binding, with
+  a picture of the finished cover.
+- Files for printing: inside pages for glue binding or as a stapled booklet, cover with spine, bleed and trim
+  marks, and test sheets. The reading PDF includes the covers.
+- Malayalam books: title page, dedication, preface, contents and running heads are printed (they were blank).
+- Appendices, bibliography, index and contributors come after the chapters (they were before chapter 1).
+- Odd page numbers are always on right-hand pages; blank pages are counted.
+- Inner and outer margins are right on every page, also in the front matter.
+- Malayalam titles are kept in the file name.
+- Details that were typed but not saved are kept when chapters are imported or another book is opened, and
+  Build book PDF uses them.
+- Book sizes 5.5 × 8.5 in, 5 × 8 in, 170 × 240 mm and A3 can be printed.
+
 ## 0.14.2
 
 Fixes from a second production-style run: submissions with two reviewers, reports, letters, a revised

@@ -7,6 +7,7 @@ from pathlib import Path
 
 from ..importers.docx_reader import read_paragraphs, superscript_markers
 from ..settings.models import Article, Author, Block
+from ..settings.names import without_indic_title
 from .orcid import find_orcids
 from .rules import ABSTRACT_START, ADDRESS_START, ADDRESS_WORDS, EMAIL, KEYWORDS_START, label_paragraphs
 
@@ -33,8 +34,7 @@ def split_names(text: str) -> list[tuple[str, str]]:
         name = re.sub(r"^(?:(?:reviewed|translated|edited|compiled|written|interviewed)\s+)?by\s+", "", name,
                       flags=re.I)
         name = re.sub(r"^(dr|prof|mr|ms|mrs)\.?\s+", "", name, flags=re.I)
-        name = re.sub(r"^(डॉ|डा|प्रो|श्रीमती|श्री|आचार्य)\.?\s*", "", name)    # Devanagari honorifics
-        name = re.sub(r"^(ഡോ|പ്രൊഫ|ശ്രീമതി|ശ്രീ)\.?\s*", "", name)      # Malayalam honorifics
+        name = without_indic_title(name)
         # Remove stray punctuation fragments such as "Dr. . Name".
         name = re.sub(r"\s*\.\s*\.\s*", ". ", name)
         name = re.sub(r"\s+\.\s+", " ", name)

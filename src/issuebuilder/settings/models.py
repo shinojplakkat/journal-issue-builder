@@ -293,6 +293,7 @@ class PrintSettings(Record):
     stapled_page_warning: int = 60
     crop_marks: bool = True
     paper_profiles: dict = field(default_factory=dict)
+    flip_choice: bool = False          # True: the duplex edge in the profiles was chosen by the person
 
 
 @dataclass

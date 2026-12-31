@@ -74,6 +74,13 @@ class Worker(QThread):
             except RuntimeError:          # already deleted
                 pass
 
+    def start(self, *args) -> None:
+        owner = self.parent()
+        if isinstance(owner, QWidget) and getattr(owner.window(), "closed", False):
+            Worker._alive.discard(self)          # the window is gone: nobody is waiting for the result
+            return
+        super().start(*args)
+
     def run(self) -> None:
         try:
             result = self._job(self.progress.emit)
